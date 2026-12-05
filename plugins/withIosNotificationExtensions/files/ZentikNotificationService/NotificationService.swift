@@ -1915,7 +1915,8 @@ class NotificationService: UNNotificationServiceExtension {
         "value": (tapAction["value"] as? String) ?? NSNull() as Any,
         "title": (tapAction["title"] as? String) ?? NSNull() as Any,
         "icon": (tapAction["icon"] as? String) ?? NSNull() as Any,
-        "destructive": tapAction["destructive"] as? Bool ?? false
+        "destructive": tapAction["destructive"] as? Bool ?? false,
+        "authenticationRequired": tapAction["authenticationRequired"] as? Bool ?? false
       ]
     }
     
@@ -1945,7 +1946,8 @@ class NotificationService: UNNotificationServiceExtension {
           "value": resolvedValue,
           "title": (action["title"] as? String) ?? NSNull() as Any,
           "icon": (action["icon"] as? String) ?? NSNull() as Any,
-          "destructive": action["destructive"] as? Bool ?? false
+          "destructive": action["destructive"] as? Bool ?? false,
+          "authenticationRequired": action["authenticationRequired"] as? Bool ?? false
         ]
       }
       messageObj["actions"] = actionsArray
@@ -2072,6 +2074,12 @@ class NotificationService: UNNotificationServiceExtension {
       
       if let destructive = actionData["destructive"] as? Bool, destructive {
         options.insert(.destructive)
+      }
+      
+      // Ask for device unlock (Face ID / passcode) before running the action.
+      // Without .foreground the action stays background (BACKGROUND_CALL keeps running without opening the app).
+      if let authRequired = actionData["authenticationRequired"] as? Bool, authRequired {
+        options.insert(.authenticationRequired)
       }
       
       // Always foreground for actions that need app interaction

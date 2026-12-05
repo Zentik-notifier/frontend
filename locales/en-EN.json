@@ -1003,6 +1003,7 @@
       "iconNamePlaceholder": "e.g., house.fill, heart, gear",
       "iconHint": "For iOS: Use SF Symbols names (e.g., house.fill, heart, gear)",
       "destructiveAction": "Destructive Action",
+      "authenticationRequired": "Require unlock (Face ID / passcode)",
       "selectWebhook": "Select webhook",
       "searchWebhooks": "Search webhooks...",
       "actionValueRequired": "Action value is required"

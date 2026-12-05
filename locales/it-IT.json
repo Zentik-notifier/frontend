@@ -1142,6 +1142,7 @@
       "iconHint": "Per iOS: Usa nomi SF Symbols (es., house.fill, heart, gear)",
       "actionValueRequired": "Il valore dell'azione è richiesto",
       "destructiveAction": "Azione Distruttiva",
+      "authenticationRequired": "Richiedi sblocco (Face ID / codice)",
       "selectWebhook": "Seleziona webhook",
       "searchWebhooks": "Cerca webhook..."
     },

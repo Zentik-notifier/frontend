@@ -21,6 +21,7 @@ interface NotificationActionFormProps {
   actionTitle: string;
   actionIconName: string;
   actionDestructive: boolean;
+  actionAuthenticationRequired?: boolean;
   webhookMethod: HttpMethod | undefined;
   webhookUrl: string;
   onActionTypeChange: (type: NotificationActionType) => void;
@@ -28,6 +29,7 @@ interface NotificationActionFormProps {
   onActionTitleChange: (title: string) => void;
   onActionIconNameChange: (iconName: string) => void;
   onActionDestructiveChange: (destructive: boolean) => void;
+  onActionAuthenticationRequiredChange?: (authenticationRequired: boolean) => void;
   onWebhookMethodChange: (method: HttpMethod | undefined) => void;
   onWebhookUrlChange: (url: string) => void;
   onCancel: () => void;
@@ -43,6 +45,7 @@ export default function NotificationActionForm({
   actionTitle = '',
   actionIconName,
   actionDestructive,
+  actionAuthenticationRequired = false,
   webhookMethod,
   webhookUrl,
   onActionTypeChange,
@@ -50,6 +53,7 @@ export default function NotificationActionForm({
   onActionTitleChange,
   onActionIconNameChange,
   onActionDestructiveChange,
+  onActionAuthenticationRequiredChange,
   onWebhookMethodChange,
   onWebhookUrlChange,
   onCancel,
@@ -263,6 +267,34 @@ export default function NotificationActionForm({
           }}
         />
       </View>
+
+      {onActionAuthenticationRequiredChange && (
+        <View
+          style={[
+            styles.switchRow,
+            {
+              backgroundColor: theme.colors.surfaceVariant,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.switchLabel,
+              { color: theme.colors.onSurface },
+            ]}
+          >
+            {t("notifications.actions.authenticationRequired")}
+          </Text>
+          <Switch
+            value={actionAuthenticationRequired}
+            onValueChange={onActionAuthenticationRequiredChange}
+            trackColor={{
+              false: theme.colors.outline,
+              true: theme.colors.primary,
+            }}
+          />
+        </View>
+      )}
 
       <View style={styles.actionFormButtons}>
         <Button

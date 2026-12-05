@@ -1340,6 +1340,7 @@ export type Notification = {
 
 export type NotificationAction = {
   __typename?: 'NotificationAction';
+  authenticationRequired: Maybe<Scalars['Boolean']['output']>;
   destructive: Maybe<Scalars['Boolean']['output']>;
   icon: Maybe<Scalars['String']['output']>;
   title: Maybe<Scalars['String']['output']>;
@@ -1348,6 +1349,7 @@ export type NotificationAction = {
 };
 
 export type NotificationActionDto = {
+  authenticationRequired?: InputMaybe<Scalars['Boolean']['input']>;
   destructive?: InputMaybe<Scalars['Boolean']['input']>;
   icon?: InputMaybe<Scalars['String']['input']>;
   title?: InputMaybe<Scalars['String']['input']>;

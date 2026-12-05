@@ -1006,6 +1006,7 @@ export interface Translation {
       iconNamePlaceholder: string;
       iconHint: string;
       destructiveAction: string;
+      authenticationRequired: string;
       selectWebhook: string;
       searchWebhooks: string;
       actionValueRequired: string;

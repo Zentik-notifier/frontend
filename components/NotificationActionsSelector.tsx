@@ -37,6 +37,8 @@ export default function NotificationActionsSelector({
   const [actionTitle, setActionTitle] = useState("");
   const [actionIconName, setActionIconName] = useState("");
   const [actionDestructive, setActionDestructive] = useState(false);
+  const [actionAuthenticationRequired, setActionAuthenticationRequired] =
+    useState(false);
 
   const [webhookMethod, setWebhookMethod] = useState<HttpMethod | undefined>(
     HttpMethod.Post
@@ -57,6 +59,7 @@ export default function NotificationActionsSelector({
         type: actionType,
         title: actionTitle,
         destructive: actionDestructive,
+        ...(actionAuthenticationRequired ? { authenticationRequired: true } : {}),
         icon: actionIconName.trim()
           ? `${actionIconName.trim()}`
           : getActionTypeIcon(actionType),
@@ -88,6 +91,7 @@ export default function NotificationActionsSelector({
       setActionTitle("");
       setActionIconName("");
       setActionDestructive(false);
+      setActionAuthenticationRequired(false);
       setWebhookMethod(HttpMethod.Post);
       setWebhookUrl("");
       setShowActionForm(false);
@@ -103,6 +107,7 @@ export default function NotificationActionsSelector({
     setActionTitle("");
     setActionIconName("");
     setActionDestructive(false);
+    setActionAuthenticationRequired(false);
     setWebhookMethod(HttpMethod.Post);
     setWebhookUrl("");
     setShowActionForm(false);
@@ -165,6 +170,7 @@ export default function NotificationActionsSelector({
           actionTitle={actionTitle}
           actionIconName={actionIconName}
           actionDestructive={actionDestructive}
+          actionAuthenticationRequired={actionAuthenticationRequired}
           webhookMethod={webhookMethod}
           webhookUrl={webhookUrl}
           onActionTypeChange={setActionType}
@@ -172,6 +178,7 @@ export default function NotificationActionsSelector({
           onActionTitleChange={setActionTitle}
           onActionIconNameChange={setActionIconName}
           onActionDestructiveChange={setActionDestructive}
+          onActionAuthenticationRequiredChange={setActionAuthenticationRequired}
           onWebhookMethodChange={setWebhookMethod}
           onWebhookUrlChange={setWebhookUrl}
           onCancel={resetForm}

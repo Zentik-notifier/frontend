@@ -816,6 +816,7 @@ type Notification {
 }
 
 type NotificationAction {
+  authenticationRequired: Boolean
   destructive: Boolean
   icon: String
   title: String
@@ -824,6 +825,7 @@ type NotificationAction {
 }
 
 input NotificationActionDto {
+  authenticationRequired: Boolean
   destructive: Boolean
   icon: String
   title: String
