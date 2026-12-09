@@ -22,6 +22,7 @@ import { useCleanup } from "@/hooks/useCleanup";
 import { useConnectionStatus } from "@/hooks/useConnectionStatus";
 import { Locale, localeToDatePickerLocale, useI18n } from "@/hooks/useI18n";
 import { useMemoryLogging } from "@/hooks/useMemoryLogging";
+import { useStableCallback, useStableObject } from "@/hooks/useStableObject";
 import { usePendingNotificationIntents } from "@/hooks/usePendingNotificationIntents";
 import {
   UsePushNotifications,
@@ -117,7 +118,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [logoutMutation] = useLogoutMutation();
   const [loginMutation] = useLoginMutation();
   const [registerMutation] = useRegisterMutation();
-  const userSettings = useSettings();
+  // The hooks below return a fresh object every render; stabilise them so the context value (and
+  // every consumer) only changes when real data changes.
+  const userSettings = useStableObject(useSettings());
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
@@ -134,8 +137,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refetchChangelogs,
     versions,
   } = useChangelogs();
-  const push = usePushNotifications(versions);
-  const connectionStatus = useConnectionStatus(push);
+  const push = useStableObject(usePushNotifications(versions));
+  const connectionStatus = useStableObject(useConnectionStatus(push));
   const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
   const queryClient = useQueryClient();
   const segments = useSegments() as string[];
@@ -699,18 +702,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const openFeedbackModal = useCallback(() => setIsFeedbackModalOpen(true), []);
   const closeFeedbackModal = useCallback(() => setIsFeedbackModalOpen(false), []);
 
+  // Permanent identities for the context functions (they always run the latest closure).
+  const stableLogout = useStableCallback(logout);
+  const stableLogin = useStableCallback(login);
+  const stableCompleteAuth = useStableCallback(completeAuth);
+  const stableRegister = useStableCallback(register);
+  const stableRefreshUserData = useStableCallback(refreshUserData);
+  const stableShowOnboarding = useStableCallback(showOnboarding);
+  const stableOpenChangelogModal = useStableCallback(openChangelogModal);
+  const stableCloseChangelogModal = useStableCallback(closeChangelogModal);
+
   const contextValue = useMemo<AppContextProps>(() => ({
-    logout,
-    login,
-    completeAuth,
-    register,
+    logout: stableLogout,
+    login: stableLogin,
+    completeAuth: stableCompleteAuth,
+    register: stableRegister,
     userId,
     setUserId,
-    refreshUserData,
+    refreshUserData: stableRefreshUserData,
     openLoginModal,
     isLoginModalOpen,
     closeLoginModal,
-    showOnboarding,
+    showOnboarding: stableShowOnboarding,
     isOnboardingOpen,
     hideOnboarding,
     openFeedbackModal,
@@ -723,23 +736,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lastUserId,
     push,
     isChangelogModalOpen,
-    openChangelogModal,
-    closeChangelogModal,
+    openChangelogModal: stableOpenChangelogModal,
+    closeChangelogModal: stableCloseChangelogModal,
     latestChangelog,
     needsChangelogAppUpdateNotice,
     needsChangelogBackendBehindNotice,
   }), [
-    logout,
-    login,
-    completeAuth,
-    register,
+    stableLogout,
+    stableLogin,
+    stableCompleteAuth,
+    stableRegister,
     userId,
-    setUserId,
-    refreshUserData,
+    stableRefreshUserData,
     openLoginModal,
     isLoginModalOpen,
     closeLoginModal,
-    showOnboarding,
+    stableShowOnboarding,
     isOnboardingOpen,
     hideOnboarding,
     openFeedbackModal,
@@ -747,13 +759,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isFeedbackModalOpen,
     userSettings,
     connectionStatus,
-    push.deviceToken,
     isInitializing,
     lastUserId,
     push,
     isChangelogModalOpen,
-    openChangelogModal,
-    closeChangelogModal,
+    stableOpenChangelogModal,
+    stableCloseChangelogModal,
     latestChangelog,
     needsChangelogAppUpdateNotice,
     needsChangelogBackendBehindNotice,

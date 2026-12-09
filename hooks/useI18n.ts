@@ -1,5 +1,5 @@
 import { Translation } from '@/types/translations.generated';
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useSyncExternalStore } from 'react';
 import { settingsService } from '@/services/settings-service';
 import enTranslations from '@/locales/en-EN.json';
 
@@ -90,69 +90,83 @@ function replaceParams(translation: string, params: Record<string, string | numb
   }, translation);
 }
 
-export function useI18n(): UseI18nReturn {
-  const [locale, setLocale] = useState<Locale>('en-EN');
-  const [isInitialized, setIsInitialized] = useState(false);
-  const [, setLocaleLoaded] = useState(true);
-  const isInitializedRef = useRef(false);
+// ---------------------------------------------------------------------------
+// Shared i18n store
+// ---------------------------------------------------------------------------
+// useI18n() used to open two RxJS subscriptions and hold four pieces of state in EVERY component
+// that called it (160+ files), and each settings emission re-rendered all of them. There is now ONE
+// subscription to settingsService for the whole app; components subscribe to this store with
+// useSyncExternalStore and only re-render when the effective locale (or its loaded catalog) changes.
 
-  useEffect(() => {
-    const initSubscription = settingsService.isInitialized$.subscribe((initialized) => {
-      isInitializedRef.current = initialized;
-      setIsInitialized(initialized);
+type TranslateFn = UseI18nReturn['t'];
 
-      if (initialized) {
-        const initialSettings = settingsService.getSettings();
-        setLocale(initialSettings.locale as Locale);
-      }
+interface I18nSnapshot {
+  locale: Locale;
+  t: TranslateFn;
+}
+
+const AVAILABLE_LOCALES: Locale[] = ['en-EN', 'it-IT'];
+const LOCALE_DISPLAY_NAMES: Record<Locale, string> = {
+  'en-EN': 'English',
+  'it-IT': 'Italiano',
+};
+
+function getLocaleDisplayName(loc: Locale): string {
+  return LOCALE_DISPLAY_NAMES[loc] || loc;
+}
+
+function makeSnapshot(locale: Locale): I18nSnapshot {
+  const t: TranslateFn = (key, params) => translateInstant(locale, key, params);
+  return { locale, t };
+}
+
+let snapshot: I18nSnapshot = makeSnapshot('en-EN');
+let storeInitialized = false;
+const listeners = new Set<() => void>();
+let settingsSubscribed = false;
+
+function emit(next: I18nSnapshot) {
+  snapshot = next;
+  listeners.forEach((l) => l());
+}
+
+function applyLocale(locale: Locale) {
+  if (locale === snapshot.locale) return;
+  emit(makeSnapshot(locale));
+  if (locale !== 'en-EN') {
+    // The catalog loads lazily; re-emit once it is in the cache so `t` returns real strings.
+    loadLocale(locale).then(() => {
+      if (snapshot.locale === locale) emit(makeSnapshot(locale));
     });
+  }
+}
 
-    const settingsSubscription = settingsService.userSettings$.subscribe((settings) => {
-      if (isInitializedRef.current) {
-        setLocale(settings.locale as Locale);
-      }
-    });
+function ensureSettingsSubscription() {
+  if (settingsSubscribed) return;
+  settingsSubscribed = true;
 
-    return () => {
-      initSubscription.unsubscribe();
-      settingsSubscription.unsubscribe();
-    };
-  }, []);
+  settingsService.isInitialized$.subscribe((initialized) => {
+    storeInitialized = initialized;
+    if (initialized) applyLocale(settingsService.getSettings().locale as Locale);
+  });
+  settingsService.userSettings$.subscribe((settings) => {
+    if (storeInitialized) applyLocale(settings.locale as Locale);
+  });
+}
 
-  useEffect(() => {
-    if (!isInitialized || locale === 'en-EN') {
-      setLocaleLoaded(true);
-      return;
-    }
-
-    setLocaleLoaded(false);
-    loadLocale(locale).then(() => setLocaleLoaded(true));
-  }, [locale, isInitialized]);
-
-  const t = useCallback(<T extends TranslationKeyPath>(
-    key: T,
-    params?: Record<string, string | number>
-  ): GetTranslationValue<T> => {
-    const currentLocale = isInitialized ? locale : 'en-EN';
-    return translateInstant(currentLocale, key, params);
-  }, [locale, isInitialized]);
-
-  const availableLocales = useMemo(() => (['en-EN', 'it-IT'] as Locale[]), []);
-
-  const getLocaleDisplayName = useCallback((loc: Locale): string => {
-    const displayNames: Record<Locale, string> = {
-      'en-EN': 'English',
-      'it-IT': 'Italiano',
-    };
-    return displayNames[loc] || loc;
-  }, []);
-
-  return {
-    locale: isInitialized ? locale : 'en-EN',
-    t,
-    availableLocales,
-    getLocaleDisplayName,
+function subscribe(listener: () => void): () => void {
+  ensureSettingsSubscription();
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
   };
+}
+
+const getSnapshot = () => snapshot;
+
+export function useI18n(): UseI18nReturn {
+  const { locale, t } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return { locale, t, availableLocales: AVAILABLE_LOCALES, getLocaleDisplayName };
 }
 
 export function translateInstant<T extends TranslationKeyPath>(
