@@ -16,8 +16,13 @@ import {
   SystemTokenOption,
 } from "@/hooks/useSystemAccessTokens";
 import { useI18n } from "@/hooks/useI18n";
+import {
+  createSettingsDraftStore,
+  SettingsDraftStore,
+  shouldAdoptServerValues,
+} from "@/utils/settings-draft-store";
 import { useMutation, useQuery } from "@apollo/client";
-import React, { useEffect, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -410,59 +415,64 @@ function getFieldType(
 type SettingSectionProps = {
   section: keyof typeof settingSections;
   settings: ServerSetting[];
-  values: Record<ServerSettingType, any>;
-  onValueChange: (configType: ServerSettingType, value: any) => void;
+  store: SettingsDraftStore;
   theme: any;
   systemTokens?: SystemTokenOption[];
 };
 
-function SettingSection({
-  section,
-  settings,
-  values,
-  onValueChange,
-  theme,
-  systemTokens,
-}: SettingSectionProps) {
-  const { t } = useI18n();
+// Keys of the section's settings that are currently visible (null = whole section hidden).
+// Visibility can depend on other fields, so this is the only thing a section re-renders for.
+function computeVisibleKeys(
+  section: keyof typeof settingSections,
+  values: Record<ServerSettingType, any>,
+): ServerSettingType[] | null {
   const sectionConfig = settingSections[section];
-
-  // Check if section should be visible
   if (sectionConfig.visibleWhen && !sectionConfig.visibleWhen(values)) {
     return null;
   }
 
-  // Helper to check if a setting should be visible based on dependencies
   const isSettingVisible = (settingConfig: SettingConfig): boolean => {
     if (typeof settingConfig === "string") return true;
 
-    // Check visibleWhen function first (takes precedence)
+    // visibleWhen takes precedence over dependsOn
     if (settingConfig.visibleWhen) {
       return settingConfig.visibleWhen(values);
     }
 
     if (settingConfig.dependsOn) {
       const { field, values: dependentValues } = settingConfig.dependsOn;
-      const currentValue = values[field];
-      return dependentValues.includes(currentValue);
+      return dependentValues.includes(values[field]);
     }
 
     return true;
   };
 
-  // Get setting key from config
-  const getSettingKey = (config: SettingConfig): ServerSettingType => {
-    return typeof config === "string" ? config : config.key;
-  };
-
-  // Filter settings based on visibility
-  const visibleSettings = sectionConfig.settings
+  return sectionConfig.settings
     .filter(isSettingVisible)
-    .map(getSettingKey);
+    .map((config) => (typeof config === "string" ? config : config.key));
+}
 
-  const sectionSettings = settings.filter((s) =>
-    visibleSettings.includes(s.configType),
+const SettingSection = memo(function SettingSection({
+  section,
+  settings,
+  store,
+  theme,
+  systemTokens,
+}: SettingSectionProps) {
+  const { t } = useI18n();
+  const sectionConfig = settingSections[section];
+
+  // A primitive signature, so the section re-renders only when its visible fields change.
+  const visibleSignature = useSyncExternalStore(
+    store.subscribeAll,
+    () => computeVisibleKeys(section, store.getValues() as Record<ServerSettingType, any>)?.join("|") ?? null,
   );
+
+  const sectionSettings = useMemo(() => {
+    if (visibleSignature === null) return [];
+    const visible = new Set(visibleSignature.split("|"));
+    return settings.filter((s) => visible.has(s.configType));
+  }, [settings, visibleSignature]);
 
   if (sectionSettings.length === 0) return null;
 
@@ -484,8 +494,7 @@ function SettingSection({
           <SettingField
             key={setting.id}
             setting={setting}
-            value={values[setting.configType]}
-            onValueChange={(value) => onValueChange(setting.configType, value)}
+            store={store}
             theme={theme}
             systemTokens={
               setting.configType === ServerSettingType.PushPassthroughToken
@@ -497,26 +506,34 @@ function SettingSection({
       </Card.Content>
     </Card>
   );
-}
+});
 
 type SettingFieldProps = {
   setting: ServerSetting;
-  value: any;
-  onValueChange: (value: any) => void;
+  store: SettingsDraftStore;
   theme: any;
   systemTokens?: SystemTokenOption[];
 };
 
 const CUSTOM_TOKEN_OPTION_ID = "__custom__";
 
-function SettingField({
+const SettingField = memo(function SettingField({
   setting,
-  value,
-  onValueChange,
+  store,
   theme,
   systemTokens,
 }: SettingFieldProps) {
   const { t } = useI18n();
+  // Per-field subscription: typing here re-renders this field only.
+  const configType = setting.configType;
+  const value = useSyncExternalStore(
+    useCallback((listener) => store.subscribeKey(configType, listener), [store, configType]),
+    () => store.getValue(configType),
+  );
+  const onValueChange = useCallback(
+    (next: any) => store.set(configType, next),
+    [store, configType],
+  );
   const [showSecret, setShowSecret] = useState(false);
   const fieldType = getFieldType(setting);
   const label = t(`serverSettings.fields.${setting.configType}` as any);
@@ -735,7 +752,7 @@ function SettingField({
       />
     </View>
   );
-}
+});
 
 type CronJobDef = {
   key: "messagesCleanup" | "attachmentsCleanup" | "sessionsCleanup";
@@ -870,18 +887,24 @@ function CronJobsSection() {
 
 const UNSAVED_BANNER_HEIGHT = 56;
 
+function buildDraftValues(settings: ServerSetting[]): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const setting of settings) {
+    if (setting.valueBool !== null) values[setting.configType] = setting.valueBool;
+    else if (setting.valueNumber !== null) values[setting.configType] = setting.valueNumber;
+    else values[setting.configType] = setting.valueText;
+  }
+  return values;
+}
+
 export function ServerSettings() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
 
-  // State
-  const [values, setValues] = useState<Record<ServerSettingType, any>>(
-    {} as Record<ServerSettingType, any>,
-  );
-  const [originalValues, setOriginalValues] = useState<
-    Record<ServerSettingType, any>
-  >({} as Record<ServerSettingType, any>);
+  // Draft state lives in a store with per-key subscriptions (see utils/settings-draft-store).
+  const [store] = useState(createSettingsDraftStore);
+  const hasChanges = useSyncExternalStore(store.subscribeAll, store.hasChanges);
   const [saving, setSaving] = useState(false);
 
   // GraphQL operations
@@ -893,30 +916,19 @@ export function ServerSettings() {
     RestartServerDocument,
   );
 
-  const settings = (data?.serverSettings ?? []) as ServerSetting[];
+  const settings = useMemo(
+    () => (data?.serverSettings ?? []) as ServerSetting[],
+    [data],
+  );
   const { tokens: systemTokens } = useSystemAccessTokens();
 
-  // Initialize values when data loads
+  // Seed the draft on first load. Later query results (a cache update after saving, a refetch) must
+  // not wipe unsaved edits, so they are adopted only when there is nothing to lose.
   useEffect(() => {
-    if (settings.length > 0) {
-      const initialValues: Record<ServerSettingType, any> = {} as Record<
-        ServerSettingType,
-        any
-      >;
-      settings.forEach((setting: ServerSetting) => {
-        if (setting.valueBool !== null) {
-          initialValues[setting.configType] = setting.valueBool;
-        } else if (setting.valueNumber !== null) {
-          initialValues[setting.configType] = setting.valueNumber;
-        } else {
-          initialValues[setting.configType] = setting.valueText;
-        }
-      });
-
-      setValues(initialValues);
-      setOriginalValues(initialValues);
+    if (settings.length > 0 && shouldAdoptServerValues(store)) {
+      store.load(buildDraftValues(settings));
     }
-  }, [settings]);
+  }, [settings, store]);
 
   // Handle query error
   useEffect(() => {
@@ -929,17 +941,12 @@ export function ServerSettings() {
     }
   }, [error, t]);
 
-  const handleValueChange = (configType: ServerSettingType, value: any) => {
-    setValues((prev) => ({ ...prev, [configType]: value }));
-  };
-
   const saveSettings = async () => {
     setSaving(true);
     try {
       // Get changed settings
-      const changes = (Object.keys(values) as ServerSettingType[]).filter(
-        (key) => values[key] !== originalValues[key],
-      );
+      const values = store.getValues();
+      const changes = store.changedKeys() as ServerSettingType[];
 
       // Prepare batch update input
       const settingsToUpdate = changes.map((configType) => {
@@ -959,7 +966,7 @@ export function ServerSettings() {
         },
       });
 
-      setOriginalValues(values);
+      store.markSaved();
       Alert.alert(
         t("common.success" as any),
         t("serverSettings.savedSuccessfully", { count: changes.length } as any),
@@ -988,7 +995,7 @@ export function ServerSettings() {
   };
 
   const resetSettings = () => {
-    setValues(originalValues);
+    store.reset();
   };
 
   const confirmRestartServer = () => {
@@ -1023,10 +1030,11 @@ export function ServerSettings() {
     );
   };
 
-  const hasChanges = JSON.stringify(values) !== JSON.stringify(originalValues);
-
   const handleRefresh = async () => {
-    await refetch();
+    // An explicit refresh discards the draft and takes the server's values.
+    const result = await refetch();
+    const fresh = result.data?.serverSettings as ServerSetting[] | undefined;
+    if (fresh) store.load(buildDraftValues(fresh));
   };
 
   const stickyBannerBottom = insets.bottom;
@@ -1077,8 +1085,7 @@ export function ServerSettings() {
             key={sectionKey}
             section={sectionKey as keyof typeof settingSections}
             settings={settings}
-            values={values}
-            onValueChange={handleValueChange}
+            store={store}
             theme={theme}
             systemTokens={
               sectionKey === "pushPassthrough" ? systemTokens : undefined
