@@ -20,6 +20,8 @@ interface SettingsOption {
   iconColor: string;
   onPress: () => void;
   selectionSegment: string;
+  /** Rendered under the "Advanced" heading. */
+  advanced?: boolean;
 }
 
 export default function SettingsSidebar() {
@@ -80,6 +82,16 @@ export default function SettingsSidebar() {
       iconColor: "#EA580C", // Orange
       onPress: nav.navigateToNotificationsSettings,
       selectionSegment: "notifications",
+      advanced: true,
+    },
+    {
+      id: "integrations-settings",
+      title: t("integrations.title"),
+      description: t("integrations.description"),
+      icon: "puzzle",
+      iconColor: "#2563EB", // Blue
+      onPress: nav.navigateToIntegrations,
+      selectionSegment: "integrations",
     },
     {
       id: "buckets-settings",
@@ -98,6 +110,7 @@ export default function SettingsSidebar() {
       iconColor: "#0891B2", // Cyan
       onPress: nav.navigateToAccessTokensSettings,
       selectionSegment: "access-token",
+      advanced: true,
     },
     {
       id: "webhooks-settings",
@@ -148,15 +161,16 @@ export default function SettingsSidebar() {
       onPress: nav.navigateToUserTemplatesSettings,
       selectionSegment: "user-template",
     },
-    // {
-    //   id: "devices-settings",
-    //   title: t("devices.title"),
-    //   description: t("devices.description"),
-    //   icon: "cellphone",
-    //   iconColor: "#DC2626", // Red
-    //   onPress: nav.navigateToDevicesSettings,
-    //   selectionSegment: "devices",
-    // },
+    {
+      id: "devices-settings",
+      title: t("devices.title"),
+      description: t("devices.description"),
+      icon: "cellphone",
+      iconColor: "#DC2626", // Red
+      onPress: nav.navigateToDevicesSettings,
+      selectionSegment: "devices",
+      advanced: true,
+    },
     // {
     //   id: "user-sessions-settings",
     //   title: t("userSessions.title"),
@@ -207,6 +221,8 @@ export default function SettingsSidebar() {
   const settingsOptions = isLoggedIn
     ? allSettingsOptions
     : allSettingsOptions.filter((o) => GUEST_ONLY_IDS.includes(o.id));
+
+  const advancedOptions = settingsOptions.filter((o) => o.advanced);
 
   const renderListItem = (option: SettingsOption) => {
     const isSelected = segments.some(
@@ -261,7 +277,13 @@ export default function SettingsSidebar() {
       style={isMobile ? styles.mobileContainer : undefined}
     >
       <View style={styles.listContainer}>
-        {settingsOptions.map(renderListItem)}
+        {settingsOptions.filter((o) => !o.advanced).map(renderListItem)}
+        {advancedOptions.length > 0 && (
+          <>
+            <List.Subheader>{t("settingsAdvanced.title")}</List.Subheader>
+            {advancedOptions.map(renderListItem)}
+          </>
+        )}
       </View>
     </PaperScrollView>
   );
