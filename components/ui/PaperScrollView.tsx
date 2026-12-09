@@ -182,26 +182,54 @@ export default function PaperScrollView({
       {showFab && !error && !loading && (
         <>
           {useFabGroup ? (
-            <FAB.Group
-              open={fabOpen && !actionLoading}
-              visible
-              icon={
-                actionLoading ? "loading" : fabOpen ? "close" : fabGroupIcon
-              }
-              actions={fabActions
-                .filter((action) => !action.disabled)
-                .map((action) => ({
-                  icon: action.icon,
-                  label: action.label,
-                  onPress: () => handleActionPress(action),
-                  style: action.style,
-                }))}
-              onStateChange={({ open }) => !actionLoading && setFabOpen(open)}
-              style={styles.fabGroup}
-              fabStyle={{
-                backgroundColor: theme.colors.primaryContainer,
-              }}
-            />
+            Platform.OS === "web" ? (
+              // react-native-paper's FAB.Group wraps each action in a role="button" element
+              // around a FAB button: a <button> inside a <button> on the web.
+              <View style={styles.webFabGroup} pointerEvents="box-none">
+                {fabOpen &&
+                  !actionLoading &&
+                  fabActions
+                    .filter((action) => !action.disabled)
+                    .map((action) => (
+                      <FAB
+                        key={action.label}
+                        size="small"
+                        icon={action.icon}
+                        label={action.label}
+                        onPress={() => handleActionPress(action)}
+                        style={[styles.webFabItem, action.style]}
+                      />
+                    ))}
+                <FAB
+                  icon={
+                    actionLoading ? "loading" : fabOpen ? "close" : fabGroupIcon
+                  }
+                  onPress={() => !actionLoading && setFabOpen(!fabOpen)}
+                  style={{ backgroundColor: theme.colors.primaryContainer }}
+                />
+              </View>
+            ) : (
+              <FAB.Group
+                open={fabOpen && !actionLoading}
+                visible
+                icon={
+                  actionLoading ? "loading" : fabOpen ? "close" : fabGroupIcon
+                }
+                actions={fabActions
+                  .filter((action) => !action.disabled)
+                  .map((action) => ({
+                    icon: action.icon,
+                    label: action.label,
+                    onPress: () => handleActionPress(action),
+                    style: action.style,
+                  }))}
+                onStateChange={({ open }) => !actionLoading && setFabOpen(open)}
+                style={styles.fabGroup}
+                fabStyle={{
+                  backgroundColor: theme.colors.primaryContainer,
+                }}
+              />
+            )
           ) : (
             <FAB
               icon={actionLoading ? "loading" : fabActions[0].icon}
@@ -288,6 +316,16 @@ const styles = StyleSheet.create({
   fabGroup: {
     paddingBottom: 0,
     paddingRight: 0,
+  },
+  webFabGroup: {
+    position: "absolute",
+    bottom: 16,
+    right: 16,
+    alignItems: "flex-end",
+    gap: 12,
+  },
+  webFabItem: {
+    alignSelf: "flex-end",
   },
   fabSingle: {
     position: "absolute",

@@ -1,6 +1,7 @@
 import PaperScrollView, {
   CustomFabAction,
 } from "@/components/ui/PaperScrollView";
+import { orderByConfig } from "@/utils/server-settings-order";
 import Selector, { SelectorOption } from "@/components/ui/Selector";
 import {
   BatchUpdateServerSettingsDocument,
@@ -470,8 +471,7 @@ const SettingSection = memo(function SettingSection({
 
   const sectionSettings = useMemo(() => {
     if (visibleSignature === null) return [];
-    const visible = new Set(visibleSignature.split("|"));
-    return settings.filter((s) => visible.has(s.configType));
+    return orderByConfig(settings, visibleSignature.split("|"));
   }, [settings, visibleSignature]);
 
   if (sectionSettings.length === 0) return null;
