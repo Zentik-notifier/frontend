@@ -7,6 +7,16 @@ export interface ISharedCacheDb {
   execAsync(sql: string): Promise<void>;
   closeAsync(): Promise<void>;
   withTransactionAsync(fn: () => Promise<void>): Promise<void>;
+  /**
+   * Runs the statements atomically. On iOS with a native build that has `executeBatch` this is
+   * ONE lock + ONE connection + ONE transaction; otherwise the statements run one by one.
+   */
+  runBatchAsync(statements: DbBatchStatement[]): Promise<void>;
+}
+
+export interface DbBatchStatement {
+  sql: string;
+  params?: any[];
 }
 import { Alert, Platform } from 'react-native';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
@@ -156,6 +166,8 @@ let openSharedCacheDbErrorReported = false;
 type IosBridge = {
   dbExecuteQuery: (sql: string, params?: any[]) => Promise<any[]>;
   dbExecuteUpdate: (sql: string, params?: any[]) => Promise<{ success: boolean; changes: number }>;
+  hasNativeBatch: () => boolean;
+  dbExecuteBatch: (statements: DbBatchStatement[]) => Promise<{ success: boolean; changes: number }>;
 };
 
 function createBridgeCacheDbAdapter(bridge: IosBridge): ISharedCacheDb {
@@ -180,8 +192,20 @@ function createBridgeCacheDbAdapter(bridge: IosBridge): ISharedCacheDb {
       }
     },
     closeAsync: async () => {},
+    // Not atomic: every bridge call opens its own connection, so a JS-side BEGIN/COMMIT cannot span
+    // calls. Use runBatchAsync when atomicity or speed matters.
     async withTransactionAsync(fn: () => Promise<void>): Promise<void> {
       await fn();
+    },
+    async runBatchAsync(statements: DbBatchStatement[]): Promise<void> {
+      if (statements.length === 0) return;
+      if (bridge.hasNativeBatch()) {
+        await bridge.dbExecuteBatch(statements);
+        return;
+      }
+      for (const st of statements) {
+        await bridge.dbExecuteUpdate(st.sql, st.params ?? []);
+      }
     },
   };
   return adapter;
@@ -234,10 +258,17 @@ export function queueDbOperation<T>(operation: () => Promise<T>): Promise<T> {
  * Validate database integrity before operations
  * Prevents crashes from corrupted database files (FS pagein errors)
  */
+// quick_check scans the whole database file; it ran on EVERY executeQuery (each one a
+// bridge call that opens + locks the shared DB). Once per launch is enough to catch a file
+// that was corrupted while the app was not running; runtime corruption is handled by the
+// error path below.
+let integrityVerifiedThisLaunch = false;
+
 async function validateDatabase(db: ISharedCacheDb): Promise<boolean> {
+  if (integrityVerifiedThisLaunch) return true;
   try {
-    // Quick integrity check - try to read a simple pragma
     await db.execAsync('PRAGMA quick_check');
+    integrityVerifiedThisLaunch = true;
     return true;
   } catch (error: any) {
     console.error('[validateDatabase] Database integrity check failed:', error?.message);
@@ -425,6 +456,7 @@ const androidNoOpCacheDb: ISharedCacheDb = {
   execAsync: async () => {},
   closeAsync: async () => {},
   withTransactionAsync: async (fn) => fn(),
+  runBatchAsync: async () => {},
 };
 
 export async function openSharedCacheDb(): Promise<ISharedCacheDb> {
@@ -568,6 +600,7 @@ export async function closeSharedCacheDb(): Promise<void> {
  * Use case: Force re-download of all data from backend
  */
 export async function deleteSQLiteDatabase(): Promise<void> {
+  integrityVerifiedThisLaunch = false; // the file is about to be replaced
   if (Platform.OS === 'web') {
     console.log('[DB] Web platform uses IndexedDB, use browser tools to clear data');
     return;
@@ -917,6 +950,7 @@ function splitSqlStatements(sqlDump: string): string[] {
  * @param filePath Path to the SQL dump file
  */
 export async function importSQLiteDatabaseFromFile(filePath: string): Promise<void> {
+  integrityVerifiedThisLaunch = false; // the file is about to be replaced
   if (Platform.OS === 'web') {
     throw new Error('Database import is only available on mobile platforms');
   }

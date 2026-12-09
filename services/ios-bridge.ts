@@ -424,6 +424,31 @@ class IosBridgeService {
     }
   }
 
+  /** True when the installed native build exposes `executeBatch` (older builds do not; OTA can ship ahead of them). */
+  hasNativeBatch(): boolean {
+    return isIOS && typeof DatabaseAccessBridge?.executeBatch === 'function';
+  }
+
+  /**
+   * Execute many statements in ONE native transaction (one lock, one connection).
+   * Callers must check `hasNativeBatch()` first.
+   */
+  async dbExecuteBatch(
+    statements: { sql: string; params?: any[] }[]
+  ): Promise<{ success: boolean; changes: number }> {
+    if (!this.hasNativeBatch()) {
+      throw new Error('Native executeBatch is not available in this build');
+    }
+    try {
+      return await DatabaseAccessBridge.executeBatch(
+        statements.map((s) => ({ sql: s.sql, params: s.params ?? [] }))
+      );
+    } catch (error) {
+      console.error('[DatabaseAccess] Failed to execute batch:', error);
+      throw error;
+    }
+  }
+
   // ========== Widget Methods ==========
 
   /**

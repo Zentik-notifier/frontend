@@ -563,6 +563,71 @@ class DatabaseAccessBridge: NSObject {
     )
   }
 
+  /**
+   * Execute many statements in ONE native operation: one lock, one connection,
+   * one BEGIN IMMEDIATE / COMMIT (added by performDatabaseOperation). Any failure
+   * rolls the whole batch back. Replaces N executeUpdate calls that each paid the
+   * open/lock/commit/close cost.
+   * Each entry is { sql: String, params: [Any] }.
+   */
+  @objc
+  func executeBatch(
+    _ statements: [[String: Any]],
+    resolver resolve: @escaping RCTPromiseResolveBlock,
+    rejecter reject: @escaping RCTPromiseRejectBlock
+  ) {
+    var totalChanges = 0
+    DatabaseAccess.performDatabaseOperation(
+      type: .write,
+      name: "executeBatch",
+      source: "RNBridge",
+      operation: { db, _ in
+        totalChanges = 0
+        for entry in statements {
+          guard let sql = entry["sql"] as? String else {
+            return .failure("Batch entry without sql")
+          }
+          let params = (entry["params"] as? [Any]) ?? []
+          var statement: OpaquePointer?
+
+          guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            let errorMessage = String(cString: sqlite3_errmsg(db))
+            return .failure("Failed to prepare batch statement: \(errorMessage)")
+          }
+          defer { sqlite3_finalize(statement) }
+
+          for (index, param) in params.enumerated() {
+            let bindIndex = Int32(index + 1)
+            if let stringValue = param as? String {
+              sqlite3_bind_text(statement, bindIndex, (stringValue as NSString).utf8String, -1, nil)
+            } else if let intValue = param as? Int {
+              sqlite3_bind_int64(statement, bindIndex, Int64(intValue))
+            } else if let doubleValue = param as? Double {
+              sqlite3_bind_double(statement, bindIndex, doubleValue)
+            } else if param is NSNull {
+              sqlite3_bind_null(statement, bindIndex)
+            }
+          }
+
+          guard sqlite3_step(statement) == SQLITE_DONE else {
+            let errorMessage = String(cString: sqlite3_errmsg(db))
+            return .failure("Failed to execute batch statement: \(errorMessage)")
+          }
+          totalChanges += Int(sqlite3_changes(db))
+        }
+        return .success
+      },
+      completion: { result in
+        // Resolve only after COMMIT (the completion runs after the transaction ends).
+        if case .success = result {
+          resolve(["success": true, "changes": totalChanges])
+        } else {
+          reject("BATCH_FAILED", "Database batch failed: \(result)", nil)
+        }
+      }
+    )
+  }
+
   // MARK: - Decryption Failure Flag
 
   @objc

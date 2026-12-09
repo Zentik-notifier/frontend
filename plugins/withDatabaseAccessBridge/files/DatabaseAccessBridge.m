@@ -192,6 +192,16 @@ RCT_EXTERN_METHOD(
   rejecter:(RCTPromiseRejectBlock)reject
 )
 
+/**
+ * Execute many statements in one transaction (one lock, one connection).
+ * @param statements Array of { sql: String, params: Array }
+ */
+RCT_EXTERN_METHOD(
+  executeBatch:(NSArray *)statements
+  resolver:(RCTPromiseResolveBlock)resolve
+  rejecter:(RCTPromiseRejectBlock)reject
+)
+
 // MARK: - Decryption Failure Flag
 
 RCT_EXTERN_METHOD(

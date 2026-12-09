@@ -343,7 +343,10 @@ export async function clearAllNotificationsFromCache(): Promise<void> {
 /**
  * Upsert multiple notifications to cache in batch
  */
-export async function upsertNotificationsBatch(notifications: NotificationFragment[]): Promise<void> {
+export async function upsertNotificationsBatch(
+  notifications: NotificationFragment[],
+  options: { throwOnError?: boolean } = {}
+): Promise<void> {
   if (notifications.length === 0) return;
 
   await executeQuery(async (db) => {
@@ -425,44 +428,56 @@ export async function upsertNotificationsBatch(notifications: NotificationFragme
 
         await tx.done;
       } else {
-        // SQLite - use batch insert with readAt preservation
-        for (const notification of notificationsToSave) {
-          // Check if notification already exists
-          const existing = await db.getFirstAsync(
-            'SELECT read_at FROM notifications WHERE id = ?',
-            [notification.id]
+        // SQLite - one lookup of the locally-read rows per chunk, then ONE batched transaction
+        // (a single lock/connection on iOS instead of a SELECT + INSERT bridge call per row).
+        const readAtById = new Map<string, string>();
+        const LOOKUP_CHUNK = 400; // stays under SQLite's bound-variable limit
+        for (let i = 0; i < notificationsToSave.length; i += LOOKUP_CHUNK) {
+          const ids = notificationsToSave.slice(i, i + LOOKUP_CHUNK).map((n) => n.id);
+          const rows: { id: string; read_at: string | null }[] = await db.getAllAsync(
+            `SELECT id, read_at FROM notifications WHERE read_at IS NOT NULL AND id IN (${ids.map(() => '?').join(',')})`,
+            ids
           );
-          
+          for (const row of rows) {
+            if (row.read_at) readAtById.set(row.id, row.read_at);
+          }
+        }
+
+        const statements = notificationsToSave.map((notification) => {
           const parsedData = parseNotificationForDB(notification);
-          
+          const existingReadAt = readAtById.get(notification.id);
+
           // Preserve cached readAt if exists (don't let backend overwrite local read status)
-          if (existing && existing.read_at !== null) {
-            parsedData.read_at = existing.read_at;
+          if (existingReadAt) {
+            parsedData.read_at = existingReadAt;
             // Also update the fragment JSON to keep it consistent
             const fragmentObj = JSON.parse(parsedData.fragment);
-            fragmentObj.readAt = existing.read_at;
+            fragmentObj.readAt = existingReadAt;
             parsedData.fragment = JSON.stringify(fragmentObj);
           }
-          
-          await db.runAsync(
-            `INSERT OR REPLACE INTO notifications (id, created_at, read_at, bucket_id, bucket_icon_url, has_attachments, fragment)
+
+          return {
+            sql: `INSERT OR REPLACE INTO notifications (id, created_at, read_at, bucket_id, bucket_icon_url, has_attachments, fragment)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [
+            params: [
               parsedData.id,
               parsedData.created_at,
               parsedData.read_at,
               parsedData.bucket_id,
               parsedData.bucket_icon_url,
               parsedData.has_attachments,
-              parsedData.fragment
-            ]
-          );
-        }
+              parsedData.fragment,
+            ],
+          };
+        });
+        await db.runBatchAsync(statements);
       }
       
       console.log(`[upsertNotificationsBatch] Saved ${notificationsToSave.length} notifications to cache`);
     } catch (error) {
       console.error('[upsertNotificationsBatch] Failed to upsert notifications batch:', error);
+      // The paged sync advances a cursor after each page: a swallowed failure would skip rows forever.
+      if (options.throwOnError) throw error;
     }
   }, 'upsertNotificationsBatch');
 }
@@ -470,6 +485,33 @@ export async function upsertNotificationsBatch(notifications: NotificationFragme
 // ====================
 // NOTIFICATION UPDATE OPERATIONS
 // ====================
+
+/**
+ * Id of the newest locally stored notification (by created_at, id) or null.
+ * Reads one indexed row; never touches the fragment JSON. Mobile only (web returns null).
+ */
+export async function getNewestCachedNotificationId(): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
+  return await executeQuery(async (db) => {
+    const row = await db.getFirstAsync(
+      'SELECT id FROM notifications ORDER BY created_at DESC, id DESC LIMIT 1'
+    );
+    return (row?.id as string | undefined) ?? null;
+  }, 'getNewestCachedNotificationId');
+}
+
+/**
+ * All locally stored notification ids, without reading or parsing any fragment.
+ */
+export async function getAllCachedNotificationIds(): Promise<Set<string>> {
+  return await executeQuery(async (db) => {
+    if (Platform.OS === 'web') {
+      return new Set<string>((await db.getAllKeys('notifications')) as string[]);
+    }
+    const rows: { id: string }[] = await db.getAllAsync('SELECT id FROM notifications');
+    return new Set(rows.map((r) => r.id));
+  }, 'getAllCachedNotificationIds');
+}
 
 /**
  * Update the read_at field of a notification
