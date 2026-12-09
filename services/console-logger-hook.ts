@@ -1,4 +1,5 @@
 import { logger } from './logger';
+import { shouldEmitToConsole } from './log-file-core';
 
 type ConsoleMethod = (...args: any[]) => void;
 
@@ -75,7 +76,7 @@ export function installConsoleLoggerBridge(): void {
       const { msg, meta, shouldFilter } = toMessage(args);
       if (!shouldFilter) {
         logger.info(msg, meta, 'console');
-        original.log(...args);
+        if (shouldEmitToConsole('info', __DEV__)) original.log(...args);
       }
     } catch {
       original.log(...args);
@@ -86,7 +87,7 @@ export function installConsoleLoggerBridge(): void {
       const { msg, meta, shouldFilter } = toMessage(args);
       if (!shouldFilter) {
         logger.info(msg, meta, 'console');
-        original.info(...args);
+        if (shouldEmitToConsole('info', __DEV__)) original.info(...args);
       }
     } catch {
       original.info(...args);
@@ -119,7 +120,7 @@ export function installConsoleLoggerBridge(): void {
       const { msg, meta, shouldFilter } = toMessage(args);
       if (!shouldFilter) {
         logger.debug(msg, meta, 'console');
-        original.debug(...args);
+        if (shouldEmitToConsole('debug', __DEV__)) original.debug(...args);
       }
     } catch {
       original.debug(...args);

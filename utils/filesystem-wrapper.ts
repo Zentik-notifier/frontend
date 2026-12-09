@@ -119,6 +119,11 @@ class WebFile {
     }
   }
 
+  /** In-place tail replacement needs a native file handle. */
+  async replaceTail(_expectedTail: string, _tailBytes: number, _chunk: string): Promise<boolean> {
+    return false;
+  }
+
   static async downloadAsync(url: string, fileOrPath: WebFile | string): Promise<{ uri: string; size?: number }> {
     if (!isWeb) {
       // This should never happen as WebFile is only used on web
@@ -342,6 +347,38 @@ class NativeFileWrapper {
     } catch (error) {
       console.warn('[NativeFS] Failed to write file:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Overwrites the last `tailBytes` bytes with `chunk` when they equal
+   * `expectedTail`. Returns false (nothing written) when the tail differs or the
+   * file handle API is unavailable, so the caller can rewrite instead.
+   */
+  async replaceTail(expectedTail: string, tailBytes: number, chunk: string): Promise<boolean> {
+    let handle: any = null;
+    try {
+      if (!this.exists || typeof this.file.open !== 'function' || typeof TextEncoder === 'undefined') {
+        return false;
+      }
+      handle = this.file.open();
+      const size: number | null = handle.size;
+      if (size == null || size < tailBytes) return false;
+      handle.offset = size - tailBytes;
+      const tail = new TextDecoder().decode(handle.readBytes(tailBytes));
+      if (tail !== expectedTail) return false;
+      handle.offset = size - tailBytes;
+      handle.writeBytes(new TextEncoder().encode(chunk));
+      return true;
+    } catch (error) {
+      console.warn('[NativeFS] Failed to replace file tail:', error);
+      return false;
+    } finally {
+      try {
+        handle?.close();
+      } catch {
+        // already closed
+      }
     }
   }
 

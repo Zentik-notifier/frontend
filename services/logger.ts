@@ -1,6 +1,14 @@
 import { Platform } from 'react-native';
 import { getSharedMediaCacheDirectoryAsync } from '../utils/shared-cache';
 import { File, Directory } from '../utils/filesystem-wrapper';
+import {
+  LOG_FILE_TAIL,
+  LOG_FILE_TAIL_BYTES,
+  buildAppendChunk,
+  buildFileContent,
+  needsTrim,
+  trimLogs,
+} from './log-file-core';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -19,9 +27,10 @@ export interface AppLog {
   source: string; // "React", "NSE", or "NCE"
 }
 
-const ONE_DAY_MS = 3 * 24 * 60 * 60 * 1000;
+const RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_LOGS = 2000; // Keep max 2000 logs
-const BATCH_SIZE = 20; // Write to file after 20 logs
+const BATCH_SIZE = 50; // Flush (off the calling path) after 50 logs
+const MAX_FILE_BYTES = 2 * 1024 * 1024; // Soft cap that triggers a trim rewrite
 const BATCH_TIMEOUT_MS = 5000; // Write to file after 5 seconds
 
 // Generate UUID v4 (shared utility function)
@@ -64,14 +73,14 @@ function extractCaller(): string | undefined {
 
 class JsonFileLogger {
   private logBuffer: AppLog[] = [];
-  private flushTimeout: NodeJS.Timeout | null = null;
+  private flushTimeout: ReturnType<typeof setTimeout> | null = null;
   private isFlushingPromise: Promise<void> | null = null;
   private logsDir: string | null = null;
+  private trimmedThisLaunch = false;
 
   private async getLogsDirectory(): Promise<string> {
     if (!this.logsDir) {
       this.logsDir = await getLogsDirectory();
-      // Ensure logs directory exists
       const directory = new Directory(this.logsDir);
       if (!directory.exists) {
         await directory.create();
@@ -80,216 +89,107 @@ class JsonFileLogger {
     return this.logsDir;
   }
 
+  private async readExisting(logFile: InstanceType<typeof File>): Promise<AppLog[]> {
+    if (!logFile.exists) return [];
+    try {
+      const content = await logFile.read();
+      return content ? JSON.parse(content) : [];
+    } catch (e) {
+      console.warn('[Logger] Failed to parse existing logs, starting fresh', e);
+      return [];
+    }
+  }
+
+  /**
+   * Appends to the file in place. The whole file is read and rewritten only on
+   * the first flush of a launch, when it outgrew the soft cap, or when the tail
+   * is not ours (legacy pretty-printed file, partial write).
+   */
+  private async persist(logs: AppLog[]): Promise<void> {
+    const logsDir = await this.getLogsDirectory();
+    const logFile = new File(`${logsDir}/React.json`);
+
+    const mustTrim = !this.trimmedThisLaunch || (logFile.exists && needsTrim(logFile.size, MAX_FILE_BYTES));
+    if (!mustTrim && logFile.exists) {
+      const appended = await logFile.replaceTail(LOG_FILE_TAIL, LOG_FILE_TAIL_BYTES, buildAppendChunk(logs));
+      if (appended) return;
+    }
+
+    const existing = await this.readExisting(logFile);
+    const merged = trimLogs([...existing, ...logs], Date.now(), RETENTION_MS, MAX_LOGS);
+    await logFile.write(buildFileContent(merged));
+    this.trimmedThisLaunch = true;
+  }
+
   private async flushLogs(): Promise<void> {
-    // Prevent concurrent flushes
     if (this.isFlushingPromise) {
       return this.isFlushingPromise;
     }
 
-    // Clear timeout since we're flushing now
     if (this.flushTimeout) {
       clearTimeout(this.flushTimeout);
       this.flushTimeout = null;
     }
 
-    // Nothing to flush
     if (this.logBuffer.length === 0) {
       return;
     }
 
-    // Copy buffer and clear it immediately to avoid blocking new logs
-    const logsToWrite = [...this.logBuffer];
+    const logsToWrite = this.logBuffer;
     this.logBuffer = [];
 
     this.isFlushingPromise = (async () => {
       try {
-        const logsDir = await this.getLogsDirectory();
-        const logFilePath = `${logsDir}/React.json`;
-        const logFile = new File(logFilePath);
-
-        // Read existing logs
-        let existingLogs: AppLog[] = [];
-        if (logFile.exists) {
-          try {
-            const content = await logFile.read();
-            if (content) {
-              existingLogs = JSON.parse(content);
-            }
-          } catch (e) {
-            console.warn('[Logger] Failed to parse existing logs, starting fresh', e);
-          }
-        }
-
-        // Append new logs
-        existingLogs.push(...logsToWrite);
-
-        // Retention: keep only last 24 hours
-        const cutoff = Date.now() - ONE_DAY_MS;
-        existingLogs = existingLogs.filter(log => log.timestamp > cutoff);
-
-        // Keep max 10000 logs to prevent file growth
-        if (existingLogs.length > MAX_LOGS) {
-          existingLogs = existingLogs.slice(-MAX_LOGS);
-        }
-
-        // Write back to file
-        await logFile.write(JSON.stringify(existingLogs, null, 2));
-
-        // console.log(`[Logger] ✅ Flushed ${logsToWrite.length} logs to React.json`);
+        await this.persist(logsToWrite);
       } catch (e) {
-        // Avoid throwing from logger
         console.warn('[Logger] Failed to write log batch', e);
       } finally {
         this.isFlushingPromise = null;
+        if (this.logBuffer.length > 0 && !this.flushTimeout) {
+          this.scheduleFlush();
+        }
       }
     })();
 
     return this.isFlushingPromise;
   }
 
-  private scheduleFlush(): void {
-    // Clear existing timeout
+  private scheduleFlush(delayMs: number = BATCH_TIMEOUT_MS): void {
     if (this.flushTimeout) {
       clearTimeout(this.flushTimeout);
     }
-
-    // Schedule flush after timeout
     this.flushTimeout = setTimeout(() => {
+      this.flushTimeout = null;
       this.flushLogs().catch(() => {
         // Error already logged in flushLogs
       });
-    }, BATCH_TIMEOUT_MS) as any;
+    }, delayMs);
   }
 
-  // private convertMetadataToStrings(meta: any): Record<string, string> | undefined {
-  //   if (!meta) return undefined;
-
-  //   // If meta is a string, try to parse it as JSON first
-  //   if (typeof meta === 'string') {
-  //     try {
-  //       const parsed = JSON.parse(meta);
-  //       if (typeof parsed === 'object' && parsed !== null) {
-  //         // Recursively convert the parsed object
-  //         return this.convertMetadataToStrings(parsed);
-  //       }
-  //       // If parsed is not an object, return it as a single value
-  //       return { value: meta };
-  //     } catch {
-  //       // Not valid JSON, return as-is
-  //       return { value: meta };
-  //     }
-  //   }
-
-  //   if (typeof meta !== 'object') {
-  //     return { value: String(meta) };
-  //   }
-
-  //   // Handle arrays
-  //   if (Array.isArray(meta)) {
-  //     try {
-  //       return { value: JSON.stringify(meta) };
-  //     } catch {
-  //       return { value: String(meta) };
-  //     }
-  //   }
-
-  //   // Handle Error objects - extract ALL useful properties including SQLite-specific ones
-  //   if (meta instanceof Error) {
-  //     const errorMeta: Record<string, string> = {
-  //       name: meta.name,
-  //       message: meta.message,
-  //     };
-
-  //     // Add stack trace if available
-  //     if (meta.stack) {
-  //       errorMeta.stack = meta.stack;
-  //     }
-
-  //     // Add cause if available (for nested errors)
-  //     if ((meta as any).cause) {
-  //       try {
-  //         errorMeta.cause = JSON.stringify((meta as any).cause);
-  //       } catch {
-  //         errorMeta.cause = String((meta as any).cause);
-  //       }
-  //     }
-
-  //     // Extract ALL enumerable properties from the error (SQLite errors often have extra props)
-  //     for (const [key, value] of Object.entries(meta)) {
-  //       if (key !== 'name' && key !== 'message' && key !== 'stack') {
-  //         if (typeof value === 'string') {
-  //           errorMeta[key] = value;
-  //         } else if (typeof value === 'number' || typeof value === 'boolean') {
-  //           errorMeta[key] = String(value);
-  //         } else if (value === null || value === undefined) {
-  //           errorMeta[key] = String(value);
-  //         } else {
-  //           try {
-  //             errorMeta[key] = JSON.stringify(value);
-  //           } catch {
-  //             errorMeta[key] = String(value);
-  //           }
-  //         }
-  //       }
-  //     }
-
-  //     return errorMeta;
-  //   }
-
-  //   const result: Record<string, string> = {};
-  //   for (const [key, value] of Object.entries(meta)) {
-  //     if (typeof value === 'string') {
-  //       result[key] = value;
-  //     } else if (typeof value === 'number' || typeof value === 'boolean') {
-  //       result[key] = String(value);
-  //     } else if (value instanceof Error) {
-  //       // Handle nested Error objects
-  //       const errorData = this.convertMetadataToStrings(value);
-  //       if (errorData) {
-  //         result[key] = JSON.stringify(errorData);
-  //       }
-  //     } else {
-  //       try {
-  //         result[key] = JSON.stringify(value);
-  //       } catch {
-  //         result[key] = String(value);
-  //       }
-  //     }
-  //   }
-  //   return Object.keys(result).length > 0 ? result : undefined;
-  // }
-
-  private async write(level: LogLevel, tag: string | undefined, message: string, meta?: any) {
+  private write(level: LogLevel, tag: string | undefined, message: string, meta?: any): Promise<void> {
     try {
-      const origin = extractCaller();
-      const log: AppLog = {
+      // Stack capture is the expensive part; only errors and warnings need an origin in production.
+      const origin = __DEV__ || level === 'warn' || level === 'error' ? extractCaller() : undefined;
+      this.logBuffer.push({
         id: generateUUID(),
         level,
         tag,
         message,
         metadata: { ...meta, origin },
-        // metadata: JSON.stringify({ ...meta, origin }),
-        // metadata: this.convertMetadataToStrings({ ...meta, origin }),
         timestamp: Date.now(),
         source: 'React',
-      };
+      });
 
-      // Add to buffer
-      this.logBuffer.push(log);
-
-      // Flush immediately if buffer is full
+      // A full buffer is flushed off the calling path, never awaited by the logging call.
       if (this.logBuffer.length >= BATCH_SIZE) {
-        await this.flushLogs();
-      } else {
-        // Schedule flush if not already scheduled
-        if (!this.flushTimeout) {
-          this.scheduleFlush();
-        }
+        this.scheduleFlush(0);
+      } else if (!this.flushTimeout) {
+        this.scheduleFlush();
       }
     } catch (e) {
-      // Avoid throwing from logger
       console.warn('[Logger] Failed to buffer log', e);
     }
+    return Promise.resolve();
   }
 
   debug(message: string, meta?: any, tag?: string) { return this.write('debug', tag, message, meta); }
@@ -347,7 +247,7 @@ class WebJsonFileLogger {
         existingLogs.push(...logsToWrite);
 
         // Retention: keep only last 24 hours
-        const cutoff = Date.now() - ONE_DAY_MS;
+        const cutoff = Date.now() - RETENTION_MS;
         existingLogs = existingLogs.filter(log => log.timestamp > cutoff);
 
         // Keep max 1000 logs to prevent storage growth
@@ -384,104 +284,6 @@ class WebJsonFileLogger {
     }, BATCH_TIMEOUT_MS) as unknown as number;
   }
 
-  private convertMetadataToStrings(meta: any): Record<string, string> | undefined {
-    if (!meta) return undefined;
-
-    // If meta is a string, try to parse it as JSON first
-    if (typeof meta === 'string') {
-      try {
-        const parsed = JSON.parse(meta);
-        if (typeof parsed === 'object' && parsed !== null) {
-          // Recursively convert the parsed object
-          return this.convertMetadataToStrings(parsed);
-        }
-        // If parsed is not an object, return it as a single value
-        return { value: meta };
-      } catch {
-        // Not valid JSON, return as-is
-        return { value: meta };
-      }
-    }
-
-    if (typeof meta !== 'object') {
-      return { value: String(meta) };
-    }
-
-    // Handle arrays
-    if (Array.isArray(meta)) {
-      try {
-        return { value: JSON.stringify(meta) };
-      } catch {
-        return { value: String(meta) };
-      }
-    }
-
-    // Handle Error objects - extract ALL useful properties including SQLite-specific ones
-    if (meta instanceof Error) {
-      const errorMeta: Record<string, string> = {
-        name: meta.name,
-        message: meta.message,
-      };
-
-      // Add stack trace if available
-      if (meta.stack) {
-        errorMeta.stack = meta.stack;
-      }
-
-      // Add cause if available (for nested errors)
-      if ((meta as any).cause) {
-        try {
-          errorMeta.cause = JSON.stringify((meta as any).cause);
-        } catch {
-          errorMeta.cause = String((meta as any).cause);
-        }
-      }
-
-      // Extract ALL enumerable properties from the error (SQLite errors often have extra props)
-      for (const [key, value] of Object.entries(meta)) {
-        if (key !== 'name' && key !== 'message' && key !== 'stack') {
-          if (typeof value === 'string') {
-            errorMeta[key] = value;
-          } else if (typeof value === 'number' || typeof value === 'boolean') {
-            errorMeta[key] = String(value);
-          } else if (value === null || value === undefined) {
-            errorMeta[key] = String(value);
-          } else {
-            try {
-              errorMeta[key] = JSON.stringify(value);
-            } catch {
-              errorMeta[key] = String(value);
-            }
-          }
-        }
-      }
-
-      return errorMeta;
-    }
-
-    const result: Record<string, string> = {};
-    for (const [key, value] of Object.entries(meta)) {
-      if (typeof value === 'string') {
-        result[key] = value;
-      } else if (typeof value === 'number' || typeof value === 'boolean') {
-        result[key] = String(value);
-      } else if (value instanceof Error) {
-        // Handle nested Error objects
-        const errorData = this.convertMetadataToStrings(value);
-        if (errorData) {
-          result[key] = JSON.stringify(errorData);
-        }
-      } else {
-        try {
-          result[key] = JSON.stringify(value);
-        } catch {
-          result[key] = String(value);
-        }
-      }
-    }
-    return Object.keys(result).length > 0 ? result : undefined;
-  }
-
   private async write(level: LogLevel, tag: string | undefined, message: string, meta?: any) {
     try {
       const origin = extractCaller();
@@ -491,8 +293,6 @@ class WebJsonFileLogger {
         tag,
         message,
         metadata: { ...meta, origin },
-        // metadata: JSON.stringify({ ...meta, origin }),
-        // metadata: this.convertMetadataToStrings({ ...meta, origin }),
         timestamp: Date.now(),
         source: 'Web',
       };
