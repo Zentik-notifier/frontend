@@ -7,6 +7,8 @@ import {
   buildAppendChunk,
   buildFileContent,
   needsTrim,
+  parseLogContent,
+  requeueFailed,
   trimLogs,
 } from './log-file-core';
 
@@ -30,6 +32,7 @@ export interface AppLog {
 const RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_LOGS = 2000; // Keep max 2000 logs
 const BATCH_SIZE = 50; // Flush (off the calling path) after 50 logs
+const MAX_BUFFERED_LOGS = 500; // cap while the disk is failing
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // Soft cap that triggers a trim rewrite
 const BATCH_TIMEOUT_MS = 5000; // Write to file after 5 seconds
 
@@ -92,10 +95,11 @@ class JsonFileLogger {
   private async readExisting(logFile: InstanceType<typeof File>): Promise<AppLog[]> {
     if (!logFile.exists) return [];
     try {
-      const content = await logFile.read();
-      return content ? JSON.parse(content) : [];
+      const { logs, salvaged } = parseLogContent<AppLog>(await logFile.read());
+      if (salvaged) console.warn(`[Logger] Log file was damaged, kept ${logs.length} complete entries`);
+      return logs;
     } catch (e) {
-      console.warn('[Logger] Failed to parse existing logs, starting fresh', e);
+      console.warn('[Logger] Failed to read existing logs', e);
       return [];
     }
   }
@@ -143,6 +147,7 @@ class JsonFileLogger {
         await this.persist(logsToWrite);
       } catch (e) {
         console.warn('[Logger] Failed to write log batch', e);
+        this.logBuffer = requeueFailed(logsToWrite, this.logBuffer, MAX_BUFFERED_LOGS);
       } finally {
         this.isFlushingPromise = null;
         if (this.logBuffer.length > 0 && !this.flushTimeout) {
@@ -374,8 +379,7 @@ export async function readLogs(tsFrom: number = 0, fromSource?: string, limit?: 
             const content = await logFile.read();
 
             if (content) {
-              const logs: AppLog[] = JSON.parse(content);
-              allLogs.push(...logs);
+              allLogs.push(...parseLogContent<AppLog>(content).logs);
             }
           } catch (error) {
             console.warn(`Failed to read log file ${fileName}:`, error);
@@ -476,7 +480,7 @@ export async function deleteLogEntry(logId: string, source?: string): Promise<vo
           const content = await logFile.read();
 
           if (content) {
-            let logs: AppLog[] = JSON.parse(content);
+            let logs: AppLog[] = parseLogContent<AppLog>(content).logs;
             const originalLength = logs.length;
             
             logs = logs.filter(log => log.id !== logId);
@@ -540,7 +544,7 @@ export async function saveTaskToFile(
       try {
         const content = await taskFile.read();
         if (content) {
-          existingLogs = JSON.parse(content);
+          existingLogs = parseLogContent<AppLog>(content).logs;
         }
       } catch (e) {
         console.warn('[TaskLogger] Failed to parse existing tasks, starting fresh', e);

@@ -55,3 +55,40 @@ export function needsTrim(fileSize: number, maxBytes: number): boolean {
 export function shouldEmitToConsole(level: 'debug' | 'info' | 'warn' | 'error', isDev: boolean): boolean {
   return isDev || level === 'warn' || level === 'error';
 }
+
+export interface ParsedLogs<T> {
+  logs: T[];
+  /** true when the file was damaged and only a prefix of complete entries was kept */
+  salvaged: boolean;
+}
+
+/**
+ * Parses a log file. A file cut short by a killed process is truncated back to its last
+ * complete entry instead of being discarded. Unrecoverable content yields an empty list.
+ */
+export function parseLogContent<T>(content: string | null | undefined): ParsedLogs<T> {
+  if (!content) return { logs: [], salvaged: false };
+  try {
+    const parsed = JSON.parse(content);
+    return { logs: Array.isArray(parsed) ? (parsed as T[]) : [], salvaged: false };
+  } catch {
+    let pos = content.length;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      pos = content.lastIndexOf('},', pos - 1);
+      if (pos < 0) break;
+      try {
+        const parsed = JSON.parse(`${content.slice(0, pos + 1)}]`);
+        if (Array.isArray(parsed)) return { logs: parsed as T[], salvaged: true };
+      } catch {
+        // keep walking back to an earlier entry boundary
+      }
+    }
+    return { logs: [], salvaged: true };
+  }
+}
+
+/** Entries whose write failed go back in front of newer ones; the oldest drop past the cap. */
+export function requeueFailed<T>(failed: readonly T[], newer: readonly T[], maxBuffered: number): T[] {
+  const all = [...failed, ...newer];
+  return all.length > maxBuffered ? all.slice(all.length - maxBuffered) : all;
+}

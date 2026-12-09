@@ -5,6 +5,8 @@ import {
   buildFileContent,
   canAppendInPlace,
   needsTrim,
+  parseLogContent,
+  requeueFailed,
   shouldEmitToConsole,
   trimLogs,
   LOG_FILE_TAIL_BYTES,
@@ -53,5 +55,27 @@ describe('console gating', () => {
     assert.equal(shouldEmitToConsole('warn', false), true);
     assert.equal(shouldEmitToConsole('error', false), true);
     assert.equal(shouldEmitToConsole('debug', true), true);
+  });
+});
+
+describe('parseLogContent / requeueFailed', () => {
+  it('keeps every complete entry of a file cut mid-write', () => {
+    const full = buildFileContent([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+    const cut = full.slice(0, full.length - 9); // ends inside the last entry
+    const r = parseLogContent<{ id: string }>(cut);
+    assert.deepEqual(r.logs.map((l) => l.id), ['a', 'b']);
+    assert.equal(r.salvaged, true);
+  });
+  it('reads a legacy pretty-printed file and an intact one without salvage', () => {
+    assert.equal(parseLogContent(JSON.stringify([{ id: 'a' }], null, 2)).salvaged, false);
+    assert.equal(parseLogContent(buildFileContent([{ id: 'a' }])).logs.length, 1);
+  });
+  it('garbage yields an empty list, never a throw', () => {
+    assert.deepEqual(parseLogContent('not json at all').logs, []);
+    assert.deepEqual(parseLogContent(null).logs, []);
+  });
+  it('requeue keeps order and drops the oldest past the cap', () => {
+    assert.deepEqual(requeueFailed([1, 2], [3], 10), [1, 2, 3]);
+    assert.deepEqual(requeueFailed([1, 2], [3], 2), [2, 3]);
   });
 });
