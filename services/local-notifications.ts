@@ -70,7 +70,7 @@ class LocalNotificationsService {
             const lastSeenId = settingsService.getSettings().notificationsLastSeenId;
             const res = await apolloClient?.query({
               query: GetNotificationsDocument,
-              fetchPolicy: 'network-only'
+              fetchPolicy: 'no-cache'
             });
 
             const notifications: any[] = (res?.data as any)?.notifications ?? [];

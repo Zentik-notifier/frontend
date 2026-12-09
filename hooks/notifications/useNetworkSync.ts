@@ -13,20 +13,16 @@ import {
 } from '@/db/repositories/notifications-query-repository';
 import {
     GetBucketsQuery,
-    NotificationFragment,
     useGetBucketsLazyQuery,
-    useGetNotificationsLazyQuery,
-    useUpdateReceivedNotificationsMutation
 } from '@/generated/gql-operations-generated';
-import {
-    getAllNotificationsFromCache,
-    upsertNotificationsBatch,
-} from '@/services/notifications-repository';
-import { settingsService } from '@/services/settings-service';
+import { reportClientMetric } from '@/services/client-metrics';
+import { syncNotificationsFromNetwork } from '@/services/sync/notifications-sync';
+import { createSingleFlight } from '@/services/sync/notifications-sync-core';
 import {
     BucketWithStats
 } from '@/types/notifications';
-import { useCallback, useContext, useRef } from 'react';
+import { useApolloClient } from '@apollo/client';
+import { useCallback, useContext } from 'react';
 import { AuthUserIdContext } from '../../contexts/AuthUserIdContext';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -38,33 +34,27 @@ export interface NetworkSyncResult {
     mergeTime: number;
 }
 
+// A foreground burst triggers the sync from several call sites (state query, cleanup,
+// pull-to-refresh, push handlers, CloudKit invalidation). One module-level flight is shared by all
+// of them, and a non-forced call right after a finished sync reuses its result.
+const SYNC_MIN_INTERVAL_MS = 15_000;
+const syncFlight = createSingleFlight<NetworkSyncResult>(SYNC_MIN_INTERVAL_MS);
+
 export function useNetworkSync() {
     const queryClient = useQueryClient();
+    const apolloClient = useApolloClient();
     const lastUserId = useContext(AuthUserIdContext);
-    const [updateReceivedNotifications] = useUpdateReceivedNotificationsMutation();
 
-    // Use lazy queries for manual control
     const [fetchBuckets] = useGetBucketsLazyQuery({
         fetchPolicy: 'network-only',
     });
-    const [fetchNotifications] = useGetNotificationsLazyQuery({
-        fetchPolicy: 'network-only',
-    });
 
-    // Prevent bursty triggers (e.g. multiple CloudKit invalidations) from running
-    // multiple concurrent network syncs that race and cause repeated upserts.
-    const syncInFlightRef = useRef<Promise<NetworkSyncResult> | null>(null);
-
-    const syncFromNetwork = useCallback(async (): Promise<NetworkSyncResult> => {
+    /** `force` bypasses the min-interval reuse (explicit pull-to-refresh); the in-flight share always applies. */
+    const syncFromNetwork = useCallback(async (opts?: { force?: boolean }): Promise<NetworkSyncResult> => {
         if (!lastUserId) {
             return { networkTime: 0, mergeTime: 0 };
         }
-        if (syncInFlightRef.current) {
-            // console.log('[useNetworkSync] Sync already in-flight; awaiting');
-            return await syncInFlightRef.current;
-        }
-
-        const run = (async (): Promise<NetworkSyncResult> => {
+        return syncFlight.run(async (): Promise<NetworkSyncResult> => {
         let networkTime = 0;
         let mergeTime = 0;
 
@@ -74,54 +64,16 @@ export function useNetworkSync() {
             // ============================================================
             const networkStart = performance.now();
             const [notificationsResult, bucketsResult] = await Promise.allSettled([
-                fetchNotifications(),
+                syncNotificationsFromNetwork(apolloClient, lastUserId),
                 fetchBuckets(),
             ]);
             networkTime = performance.now() - networkStart;
 
-            // Process notifications from API
-            let apiNotifications: NotificationFragment[] = [];
-            if (notificationsResult.status === 'fulfilled' && notificationsResult.value.data?.notifications) {
-                apiNotifications = notificationsResult.value.data.notifications as NotificationFragment[];
-
-                if (apiNotifications.length > 0) {
-                    // Load existing notifications once and only persist new ones
-                    const existingNotifications = await getAllNotificationsFromCache();
-                    const existingIds = new Set(existingNotifications.map((n) => n.id));
-
-                    const newNotifications = apiNotifications.filter(
-                        (n) => !existingIds.has(n.id)
-                    );
-
-                    if (newNotifications.length > 0) {
-                        await upsertNotificationsBatch(newNotifications);
-                    }
-
-                    // Client-side receivedAt sync: inform backend up to the newest notification
-                    try {
-                        const latestNotificationId = apiNotifications[0]?.id;
-                        if (latestNotificationId) {
-                            const lastSeenId = settingsService.getSettings().notificationsLastSeenId;
-
-                            // Only call backend if we have a newer ID than what we've already reported
-                            if (!lastSeenId || latestNotificationId > lastSeenId) {
-                                console.log(
-                                    '[useNetworkSync] Updating received notifications up to ID:',
-                                    latestNotificationId,
-                                    '(previous lastSeenId:',
-                                    lastSeenId,
-                                    ')'
-                                );
-                                await updateReceivedNotifications({
-                                    variables: { id: latestNotificationId },
-                                });
-                                await settingsService.setNotificationsLastSeenId(latestNotificationId);
-                            }
-                        }
-                    } catch (error) {
-                        console.warn('[useNetworkSync] Failed to update received notifications on backend:', error);
-                    }
-                }
+            if (notificationsResult.status === 'fulfilled') {
+                const { itemCount, payloadBytes } = notificationsResult.value;
+                reportClientMetric({ kind: 'sync', durationMs: networkTime, payloadBytes, itemCount });
+            } else {
+                console.error('[useNetworkSync] Notifications sync failed:', notificationsResult.reason);
             }
 
             // Process buckets from API
@@ -366,17 +318,8 @@ export function useNetworkSync() {
             console.error('[useNetworkSync] Error syncing from network:', error);
             throw error;
         }
-        })();
-
-        syncInFlightRef.current = run;
-        try {
-            return await run;
-        } finally {
-            if (syncInFlightRef.current === run) {
-                syncInFlightRef.current = null;
-            }
-        }
-    }, [lastUserId, fetchBuckets, fetchNotifications, queryClient, updateReceivedNotifications]);
+        }, { force: opts?.force });
+    }, [lastUserId, apolloClient, fetchBuckets, queryClient]);
 
     return { syncFromNetwork };
 }

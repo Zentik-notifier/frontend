@@ -1049,6 +1049,59 @@ export interface NotificationCleanupResult {
 }
 
 /**
+ * Mobile cleanup done in SQL: only ids are read (no fragment JSON is loaded or parsed).
+ * Deletion still goes through deleteNotificationsFromCache so tombstones and CloudKit stay in sync.
+ */
+async function cleanupNotificationsBySettingsSql(
+  max: number,
+  maxDays: number | undefined
+): Promise<NotificationCleanupResult> {
+  const { totalBefore, byAge, byCount } = await executeQuery(async (db) => {
+    const total: { c: number } | undefined = await db.getFirstAsync('SELECT COUNT(*) AS c FROM notifications');
+    const totalBefore = Number(total?.c ?? 0);
+
+    let byAge: string[] = [];
+    if (typeof maxDays === 'number' && maxDays > 0) {
+      const cutoffIso = new Date(Date.now() - maxDays * 24 * 60 * 60 * 1000).toISOString();
+      const rows: { id: string }[] = await db.getAllAsync(
+        'SELECT id FROM notifications WHERE created_at < ?',
+        [cutoffIso]
+      );
+      byAge = rows.map((r) => r.id);
+    }
+
+    let byCount: string[] = [];
+    if (max > 0) {
+      // Newest `max` survive; of those, the ones already removed by age are excluded below.
+      const rows: { id: string }[] = await db.getAllAsync(
+        'SELECT id FROM notifications ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?',
+        [max]
+      );
+      byCount = rows.map((r) => r.id);
+    }
+    return { totalBefore, byAge, byCount };
+  }, 'cleanupNotificationsBySettingsSql');
+
+  const ageSet = new Set(byAge);
+  const idsToDelete = Array.from(new Set([...byAge, ...byCount]));
+  const filteredByCount = byCount.filter((id) => !ageSet.has(id)).length;
+
+  if (idsToDelete.length > 0) {
+    await deleteNotificationsFromCache(idsToDelete);
+  }
+  console.log(
+    `[cleanupNotificationsBySettings] ${totalBefore} → ${totalBefore - idsToDelete.length} (age=${byAge.length}, count=${filteredByCount})`
+  );
+  return {
+    totalBefore,
+    totalAfter: totalBefore - idsToDelete.length,
+    deletedCount: idsToDelete.length,
+    filteredByAge: byAge.length,
+    filteredByCount,
+  };
+}
+
+/**
  * Cleanup notifications based on user settings for maximum cached notifications and days
  * This mirrors the logic used in Apollo cache merging to keep local database in sync
  *
@@ -1063,6 +1116,10 @@ export interface NotificationCleanupResult {
 export async function cleanupNotificationsBySettings(): Promise<NotificationCleanupResult> {
   const max = settingsService.getMaxCachedNotifications() ?? 500;
   const maxDays = settingsService.getMaxCachedNotificationsDay();
+
+  if (Platform.OS !== 'web') {
+    return await cleanupNotificationsBySettingsSql(max, maxDays);
+  }
 
   const notifications = await getAllNotificationsFromCache();
 

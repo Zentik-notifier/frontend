@@ -282,7 +282,7 @@ if (!isWeb) {
 
           const result = await apolloClient.query<GetNotificationsQuery>({
             query: GetNotificationsDocument,
-            fetchPolicy: 'network-only',
+            fetchPolicy: 'no-cache', // never normalise the full list into the Apollo cache
           });
           const notifications: NotificationFragment[] = result.data?.notifications || [];
           logger.info('Fetched notifications for NO_PUSH check', { totalNotifications: notifications.length }, 'NoPushCheckTask');

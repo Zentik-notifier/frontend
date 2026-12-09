@@ -2,11 +2,10 @@ import {
     useNotificationsState,
 } from "@/hooks/notifications/useNotificationQueries";
 import { cleanupGalleryBySettings, mediaCache } from "@/services/media-cache-service";
-import { cleanupNotificationsBySettings, getAllNotificationsFromCache } from "@/services/notifications-repository";
+import { cleanupNotificationsBySettings } from "@/services/notifications-repository";
 import { settingsService } from "@/services/settings-service";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { getAllBuckets } from "@/db/repositories/buckets-repository";
 import { AppState, Platform } from "react-native";
 import { useNotificationActions } from "./useNotificationActions";
 import { useGetVersionsInfo } from "./useGetVersionsInfo";
@@ -94,73 +93,12 @@ export const useCleanup = () => {
             });
 
 
-            // 0. Load buckets from SQL/IndexedDB into React Query cache (before backend sync)
-            // await executeWithRAF(
-            //     async () => {
-            //         // console.log('[Cleanup] Loading buckets from local DB into React Query cache...');
-            //         const localBuckets = await getAllBuckets();
-
-            //         // Update React Query cache with buckets from local DB
-            //         queryClient.setQueryData(['app-state'], (oldData: any) => {
-            //             if (!oldData) {
-            //                 // No existing data - initialize with buckets from DB
-            //                 return {
-            //                     buckets: localBuckets,
-            //                     notifications: [],
-            //                     stats: {
-            //                         totalCount: 0,
-            //                         unreadCount: 0,
-            //                         readCount: 0,
-            //                         byBucket: [],
-            //                     },
-            //                     lastSync: new Date().toISOString(),
-            //                 };
-            //             }
-
-            //             // Merge buckets from local DB with existing data
-            //             return {
-            //                 ...oldData,
-            //                 buckets: localBuckets,
-            //             };
-            //         });
-
-            //         console.log(`[Cleanup] Loaded ${localBuckets.length} buckets from local DB into React Query cache`);
-            //     },
-            //     'loading buckets from local DB'
-            // ).catch((e) => {
-            //     console.error('[Cleanup] Error loading buckets from local DB', e);
-            // });
-
-            // 1. Load buckets from cache
-            const bucketsCacheStart = performance.now();
-            await executeWithRAF(
-                async () => {
-                    await getAllBuckets();
-                },
-                'loading buckets from cache'
-            ).catch(() => { });
-            const bucketsCacheTime = performance.now() - bucketsCacheStart;
-            console.log(`[Cleanup] ✓ Loading buckets from cache: ${formatTime(bucketsCacheTime)}`);
-            await waitRAF();
-
-            // 2. Load notifications from cache
-            const notificationsCacheStart = performance.now();
-            await executeWithRAF(
-                async () => {
-                    await getAllNotificationsFromCache();
-                },
-                'loading notifications from cache'
-            ).catch(() => { });
-            const notificationsCacheTime = performance.now() - notificationsCacheStart;
-            console.log(`[Cleanup] ✓ Loading notifications from cache: ${formatTime(notificationsCacheTime)}`);
-            await waitRAF();
-
-            // 3. Load data from network and merging (if not skipped)
+            // 1. Load data from network and merging (the cache read happens in the app-state query itself) (if not skipped)
             // If user is logged out, force cache-only mode to avoid noisy failing requests.
             if (!effectiveSkipNetwork) {
                 const timings = await executeWithRAF(
                     async () => {
-                        return await refreshAll(false);
+                        return await refreshAll(false, { force: false });
                     },
                     'loading data from network and merging'
                 ).catch(() => ({ networkTime: 0, mergeTime: 0 }));

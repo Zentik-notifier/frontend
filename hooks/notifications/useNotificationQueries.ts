@@ -32,6 +32,8 @@ import {
     UseQueryResult,
 } from '@tanstack/react-query';
 import { useNetworkSync } from './useNetworkSync';
+
+const APP_STATE_STALE_TIME_MS = 30_000;
 import { notificationKeys } from './notificationKeys';
 import { AuthUserIdContext } from '../../contexts/AuthUserIdContext';
 
@@ -214,7 +216,7 @@ export function useNotificationsState(
     buckets: BucketWithStats[];
     stats: NotificationStats;
     lastSync: string;
-}> & { refreshAll: (skipNetwork?: boolean) => Promise<{ networkTime: number; mergeTime: number }> } {
+}> & { refreshAll: (skipNetwork?: boolean, opts?: { force?: boolean }) => Promise<{ networkTime: number; mergeTime: number }> } {
     const queryClient = useQueryClient();
     const lastUserId = useContext(AuthUserIdContext);
     const isLoggedIn = !!lastUserId;
@@ -340,8 +342,11 @@ export function useNotificationsState(
         },
         refetchInterval: realtime ? (refetchInterval || 5000) : refetchInterval,
         refetchOnWindowFocus: false, // ✅ Disable auto-refetch on focus to prevent conflicts with Watch sync
-        refetchOnMount: true, // ✅ Refetch on mount to ensure fresh data (fixes unread count issue)
-        staleTime: forceFullDetails ? 0 : 0, // ✅ Consider stale immediately to force refetch if needed
+        // Only refetch on mount when the data is stale. With staleTime 0 every one of the many
+        // components using this hook re-ran the queryFn (cache read + network sync) on mount.
+        // Mutations still invalidate ['app-state'] explicitly, so writes stay visible at once.
+        refetchOnMount: true,
+        staleTime: forceFullDetails ? 0 : APP_STATE_STALE_TIME_MS,
         gcTime: 30 * 60 * 1000, // ✅ 30 min - keep in cache but allow eventual GC
     });
 
@@ -355,7 +360,8 @@ export function useNotificationsState(
      * This ensures UI updates immediately with local data,
      * then refreshes with backend data when available
      */
-    const refreshAll = async (skipNetwork: boolean = false): Promise<{ networkTime: number; mergeTime: number }> => {
+    // `force` (default) = an explicit refresh; the foreground cleanup passes force:false so it reuses a sync that just finished.
+    const refreshAll = async (skipNetwork: boolean = false, opts?: { force?: boolean }): Promise<{ networkTime: number; mergeTime: number }> => {
         try {
             // ============================================================
             // PHASE 1: LOCAL OPERATIONS (FAST - fill cache immediately)
@@ -429,7 +435,7 @@ export function useNotificationsState(
             // PHASE 2: BACKEND OPERATIONS (SLOW - uses useNetworkSync hook)
             // ============================================================
             if (!skipNetwork) {
-                return await syncFromNetwork();
+                return await syncFromNetwork({ force: opts?.force ?? true });
             }
             
             return { networkTime: 0, mergeTime: 0 };

@@ -273,7 +273,7 @@ class DatabaseRecoveryService {
       this.setStep('fetch_backend', { current: 2, total: 3 });
       const [bucketsResult, notificationsResult] = await Promise.all([
         apolloClient.query({ query: GetBucketsDocument, fetchPolicy: 'network-only' }),
-        apolloClient.query({ query: GetNotificationsDocument, fetchPolicy: 'network-only' }),
+        apolloClient.query({ query: GetNotificationsDocument, fetchPolicy: 'no-cache' }),
       ]);
 
       const apiBuckets = (bucketsResult.data?.buckets ?? []) as any[];
