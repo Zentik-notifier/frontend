@@ -16,7 +16,9 @@ export type Scalars = {
   Boolean: { input: boolean; output: boolean; }
   Int: { input: number; output: number; }
   Float: { input: number; output: number; }
+  /** A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format. */
   DateTime: { input: string; output: string; }
+  /** JSON custom scalar type */
   JSON: { input: any; output: any; }
 };
 
@@ -145,6 +147,17 @@ export type ChangelogEntry = {
 export type ChangelogEntryInput = {
   text: Scalars['String']['input'];
   type: Scalars['String']['input'];
+};
+
+export type ClientMetricsInput = {
+  appVersion?: InputMaybe<Scalars['String']['input']>;
+  durationMs?: InputMaybe<Scalars['Int']['input']>;
+  itemCount?: InputMaybe<Scalars['Int']['input']>;
+  /** One of: sync, hang, crash, boot */
+  kind: Scalars['String']['input'];
+  message?: InputMaybe<Scalars['String']['input']>;
+  payloadBytes?: InputMaybe<Scalars['Int']['input']>;
+  platform?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type ConfirmEmailDto = {
@@ -763,6 +776,7 @@ export type Mutation = {
   registerDevice: UserDevice;
   removeDevice: Scalars['Boolean']['output'];
   removeDeviceByToken: Scalars['Boolean']['output'];
+  reportClientMetrics: Scalars['Boolean']['output'];
   requestEmailConfirmation: EmailConfirmationResponseDto;
   requestPasswordReset: PasswordResetResponseDto;
   resetPassword: PasswordResetResponseDto;
@@ -1120,6 +1134,11 @@ export type MutationRemoveDeviceByTokenArgs = {
 };
 
 
+export type MutationReportClientMetricsArgs = {
+  input: ClientMetricsInput;
+};
+
+
 export type MutationRequestEmailConfirmationArgs = {
   input: RequestEmailConfirmationDto;
 };
@@ -1377,6 +1396,17 @@ export type NotificationAttachmentDto = {
   url?: InputMaybe<Scalars['String']['input']>;
 };
 
+export type NotificationCursor = {
+  __typename?: 'NotificationCursor';
+  createdAt: Scalars['DateTime']['output'];
+  id: Scalars['String']['output'];
+};
+
+export type NotificationCursorInput = {
+  createdAt: Scalars['DateTime']['input'];
+  id: Scalars['String']['input'];
+};
+
 export enum NotificationDeliveryType {
   Critical = 'CRITICAL',
   Normal = 'NORMAL',
@@ -1409,6 +1439,22 @@ export enum NotificationServiceType {
   Local = 'LOCAL',
   Push = 'PUSH'
 }
+
+export type NotificationsPage = {
+  __typename?: 'NotificationsPage';
+  hasMore: Scalars['Boolean']['output'];
+  items: Array<Notification>;
+  nextCursor: Maybe<NotificationCursor>;
+};
+
+export type NotificationsPageInput = {
+  /** Exclusive cursor: rows with (createdAt, id) greater than this */
+  after?: InputMaybe<NotificationCursorInput>;
+  /** Used only when `after` is null (first sync window) */
+  createdAfter?: InputMaybe<Scalars['DateTime']['input']>;
+  /** Default 200, clamped to 1..500 */
+  limit?: InputMaybe<Scalars['Int']['input']>;
+};
 
 export type OAuthProvider = {
   __typename?: 'OAuthProvider';
@@ -1591,6 +1637,7 @@ export type Query = {
   notification: Notification;
   notificationServices: Array<NotificationServiceInfo>;
   notifications: Array<Notification>;
+  notificationsPage: NotificationsPage;
   oauthProvider: OAuthProvider;
   payloadMapper: PayloadMapper;
   payloadMappers: Array<PayloadMapper>;
@@ -1727,6 +1774,11 @@ export type QueryMessageAttachmentsArgs = {
 
 export type QueryNotificationArgs = {
   id: Scalars['String']['input'];
+};
+
+
+export type QueryNotificationsPageArgs = {
+  input: NotificationsPageInput;
 };
 
 
@@ -2556,6 +2608,13 @@ export type GetNotificationsQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type GetNotificationsQuery = { __typename?: 'Query', notifications: Array<{ __typename?: 'Notification', id: string, receivedAt: string | null, readAt: string | null, sentAt: string | null, createdAt: string, updatedAt: string, message: { __typename?: 'Message', id: string, title: string, body: string | null, subtitle: string | null, sound: string | null, deliveryType: NotificationDeliveryType, locale: string | null, tags: Array<string> | null, snoozes: Array<number> | null, executionId: string | null, createdAt: string, updatedAt: string, attachments: Array<{ __typename?: 'MessageAttachment', mediaType: MediaType, url: string | null, name: string | null, attachmentUuid: string | null, saveOnServer: boolean | null }> | null, tapAction: { __typename?: 'NotificationAction', type: NotificationActionType, value: string | null, title: string | null, icon: string | null, destructive: boolean | null } | null, actions: Array<{ __typename?: 'NotificationAction', type: NotificationActionType, value: string | null, title: string | null, icon: string | null, destructive: boolean | null }> | null, bucket: { __typename?: 'Bucket', id: string, name: string, description: string | null, color: string | null, icon: string | null, iconAttachmentUuid: string | null, iconUrl: string | null, createdAt: string, updatedAt: string, isProtected: boolean | null, isPublic: boolean | null, isAdmin: boolean | null, preset: string | null, externalSystemChannel: string | null, externalNotifySystem: { __typename?: 'ExternalNotifySystem', id: string, name: string, baseUrl: string, type: ExternalNotifySystemType } | null } } }> };
 
+export type GetNotificationsPageQueryVariables = Exact<{
+  input: NotificationsPageInput;
+}>;
+
+
+export type GetNotificationsPageQuery = { __typename?: 'Query', notificationsPage: { __typename?: 'NotificationsPage', hasMore: boolean, items: Array<{ __typename?: 'Notification', id: string, receivedAt: string | null, readAt: string | null, sentAt: string | null, createdAt: string, updatedAt: string, message: { __typename?: 'Message', id: string, title: string, body: string | null, subtitle: string | null, sound: string | null, deliveryType: NotificationDeliveryType, locale: string | null, tags: Array<string> | null, snoozes: Array<number> | null, executionId: string | null, createdAt: string, updatedAt: string, attachments: Array<{ __typename?: 'MessageAttachment', mediaType: MediaType, url: string | null, name: string | null, attachmentUuid: string | null, saveOnServer: boolean | null }> | null, tapAction: { __typename?: 'NotificationAction', type: NotificationActionType, value: string | null, title: string | null, icon: string | null, destructive: boolean | null } | null, actions: Array<{ __typename?: 'NotificationAction', type: NotificationActionType, value: string | null, title: string | null, icon: string | null, destructive: boolean | null }> | null, bucket: { __typename?: 'Bucket', id: string, name: string, description: string | null, color: string | null, icon: string | null, iconAttachmentUuid: string | null, iconUrl: string | null, createdAt: string, updatedAt: string, isProtected: boolean | null, isPublic: boolean | null, isAdmin: boolean | null, preset: string | null, externalSystemChannel: string | null, externalNotifySystem: { __typename?: 'ExternalNotifySystem', id: string, name: string, baseUrl: string, type: ExternalNotifySystemType } | null } } }>, nextCursor: { __typename?: 'NotificationCursor', createdAt: string, id: string } | null } };
+
 export type GetNotificationQueryVariables = Exact<{
   id: Scalars['String']['input'];
 }>;
@@ -2734,6 +2793,13 @@ export type UpdateReceivedNotificationsMutationVariables = Exact<{
 
 
 export type UpdateReceivedNotificationsMutation = { __typename?: 'Mutation', updateReceivedNotifications: { __typename?: 'UpdateReceivedResult', updatedCount: number, success: boolean } };
+
+export type ReportClientMetricsMutationVariables = Exact<{
+  input: ClientMetricsInput;
+}>;
+
+
+export type ReportClientMetricsMutation = { __typename?: 'Mutation', reportClientMetrics: boolean };
 
 export type UpdateBucketMutationVariables = Exact<{
   id: Scalars['String']['input'];
@@ -3914,6 +3980,43 @@ export type GetNotificationsQueryHookResult = ReturnType<typeof useGetNotificati
 export type GetNotificationsLazyQueryHookResult = ReturnType<typeof useGetNotificationsLazyQuery>;
 export type GetNotificationsSuspenseQueryHookResult = ReturnType<typeof useGetNotificationsSuspenseQuery>;
 export type GetNotificationsQueryResult = Apollo.QueryResult<GetNotificationsQuery, GetNotificationsQueryVariables>;
+export const GetNotificationsPageDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetNotificationsPage"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"NotificationsPageInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"notificationsPage"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"items"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"nextCursor"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"id"}}]}},{"kind":"Field","name":{"kind":"Name","value":"hasMore"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"MessageAttachmentFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"MessageAttachment"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"mediaType"}},{"kind":"Field","name":{"kind":"Name","value":"url"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"attachmentUuid"}},{"kind":"Field","name":{"kind":"Name","value":"saveOnServer"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"NotificationActionFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"NotificationAction"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"type"}},{"kind":"Field","name":{"kind":"Name","value":"value"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"destructive"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"MessageFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Message"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"body"}},{"kind":"Field","name":{"kind":"Name","value":"subtitle"}},{"kind":"Field","name":{"kind":"Name","value":"attachments"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"MessageAttachmentFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"tapAction"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationActionFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"actions"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationActionFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"sound"}},{"kind":"Field","name":{"kind":"Name","value":"deliveryType"}},{"kind":"Field","name":{"kind":"Name","value":"locale"}},{"kind":"Field","name":{"kind":"Name","value":"tags"}},{"kind":"Field","name":{"kind":"Name","value":"snoozes"}},{"kind":"Field","name":{"kind":"Name","value":"executionId"}},{"kind":"Field","name":{"kind":"Name","value":"bucket"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"BucketFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"NotificationFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Notification"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"receivedAt"}},{"kind":"Field","name":{"kind":"Name","value":"readAt"}},{"kind":"Field","name":{"kind":"Name","value":"sentAt"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"message"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"MessageFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"BucketFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Bucket"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"description"}},{"kind":"Field","name":{"kind":"Name","value":"color"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"iconAttachmentUuid"}},{"kind":"Field","name":{"kind":"Name","value":"iconUrl"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"isProtected"}},{"kind":"Field","name":{"kind":"Name","value":"isPublic"}},{"kind":"Field","name":{"kind":"Name","value":"isAdmin"}},{"kind":"Field","name":{"kind":"Name","value":"preset"}},{"kind":"Field","name":{"kind":"Name","value":"externalNotifySystem"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"baseUrl"}},{"kind":"Field","name":{"kind":"Name","value":"type"}}]}},{"kind":"Field","name":{"kind":"Name","value":"externalSystemChannel"}}]}}]} as unknown as DocumentNode;
+
+/**
+ * __useGetNotificationsPageQuery__
+ *
+ * To run a query within a React component, call `useGetNotificationsPageQuery` and pass it any options that fit your needs.
+ * When your component renders, `useGetNotificationsPageQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useGetNotificationsPageQuery({
+ *   variables: {
+ *      input: // value for 'input'
+ *   },
+ * });
+ */
+export function useGetNotificationsPageQuery(baseOptions: ApolloReactHooks.QueryHookOptions<GetNotificationsPageQuery, GetNotificationsPageQueryVariables> & ({ variables: GetNotificationsPageQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>(GetNotificationsPageDocument, options);
+      }
+export function useGetNotificationsPageLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>(GetNotificationsPageDocument, options);
+        }
+// @ts-ignore
+export function useGetNotificationsPageSuspenseQuery(baseOptions?: ApolloReactHooks.SuspenseQueryHookOptions<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>;
+export function useGetNotificationsPageSuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<GetNotificationsPageQuery | undefined, GetNotificationsPageQueryVariables>;
+export function useGetNotificationsPageSuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>) {
+          const options = baseOptions === ApolloReactHooks.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useSuspenseQuery<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>(GetNotificationsPageDocument, options);
+        }
+export type GetNotificationsPageQueryHookResult = ReturnType<typeof useGetNotificationsPageQuery>;
+export type GetNotificationsPageLazyQueryHookResult = ReturnType<typeof useGetNotificationsPageLazyQuery>;
+export type GetNotificationsPageSuspenseQueryHookResult = ReturnType<typeof useGetNotificationsPageSuspenseQuery>;
+export type GetNotificationsPageQueryResult = Apollo.QueryResult<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>;
 export const GetNotificationDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetNotification"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"id"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"notification"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"id"},"value":{"kind":"Variable","name":{"kind":"Name","value":"id"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"MessageAttachmentFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"MessageAttachment"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"mediaType"}},{"kind":"Field","name":{"kind":"Name","value":"url"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"attachmentUuid"}},{"kind":"Field","name":{"kind":"Name","value":"saveOnServer"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"NotificationActionFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"NotificationAction"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"type"}},{"kind":"Field","name":{"kind":"Name","value":"value"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"destructive"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"MessageFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Message"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"body"}},{"kind":"Field","name":{"kind":"Name","value":"subtitle"}},{"kind":"Field","name":{"kind":"Name","value":"attachments"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"MessageAttachmentFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"tapAction"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationActionFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"actions"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationActionFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"sound"}},{"kind":"Field","name":{"kind":"Name","value":"deliveryType"}},{"kind":"Field","name":{"kind":"Name","value":"locale"}},{"kind":"Field","name":{"kind":"Name","value":"tags"}},{"kind":"Field","name":{"kind":"Name","value":"snoozes"}},{"kind":"Field","name":{"kind":"Name","value":"executionId"}},{"kind":"Field","name":{"kind":"Name","value":"bucket"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"BucketFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"NotificationFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Notification"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"receivedAt"}},{"kind":"Field","name":{"kind":"Name","value":"readAt"}},{"kind":"Field","name":{"kind":"Name","value":"sentAt"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"message"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"MessageFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"BucketFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Bucket"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"description"}},{"kind":"Field","name":{"kind":"Name","value":"color"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"iconAttachmentUuid"}},{"kind":"Field","name":{"kind":"Name","value":"iconUrl"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"isProtected"}},{"kind":"Field","name":{"kind":"Name","value":"isPublic"}},{"kind":"Field","name":{"kind":"Name","value":"isAdmin"}},{"kind":"Field","name":{"kind":"Name","value":"preset"}},{"kind":"Field","name":{"kind":"Name","value":"externalNotifySystem"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"baseUrl"}},{"kind":"Field","name":{"kind":"Name","value":"type"}}]}},{"kind":"Field","name":{"kind":"Name","value":"externalSystemChannel"}}]}}]} as unknown as DocumentNode;
 
 /**
@@ -4728,6 +4831,33 @@ export function useUpdateReceivedNotificationsMutation(baseOptions?: ApolloReact
 export type UpdateReceivedNotificationsMutationHookResult = ReturnType<typeof useUpdateReceivedNotificationsMutation>;
 export type UpdateReceivedNotificationsMutationResult = Apollo.MutationResult<UpdateReceivedNotificationsMutation>;
 export type UpdateReceivedNotificationsMutationOptions = Apollo.BaseMutationOptions<UpdateReceivedNotificationsMutation, UpdateReceivedNotificationsMutationVariables>;
+export const ReportClientMetricsDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ReportClientMetrics"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ClientMetricsInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"reportClientMetrics"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}]}]}}]} as unknown as DocumentNode;
+export type ReportClientMetricsMutationFn = Apollo.MutationFunction<ReportClientMetricsMutation, ReportClientMetricsMutationVariables>;
+
+/**
+ * __useReportClientMetricsMutation__
+ *
+ * To run a mutation, you first call `useReportClientMetricsMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useReportClientMetricsMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [reportClientMetricsMutation, { data, loading, error }] = useReportClientMetricsMutation({
+ *   variables: {
+ *      input: // value for 'input'
+ *   },
+ * });
+ */
+export function useReportClientMetricsMutation(baseOptions?: ApolloReactHooks.MutationHookOptions<ReportClientMetricsMutation, ReportClientMetricsMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useMutation<ReportClientMetricsMutation, ReportClientMetricsMutationVariables>(ReportClientMetricsDocument, options);
+      }
+export type ReportClientMetricsMutationHookResult = ReturnType<typeof useReportClientMetricsMutation>;
+export type ReportClientMetricsMutationResult = Apollo.MutationResult<ReportClientMetricsMutation>;
+export type ReportClientMetricsMutationOptions = Apollo.BaseMutationOptions<ReportClientMetricsMutation, ReportClientMetricsMutationVariables>;
 export const UpdateBucketDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"UpdateBucket"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"id"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"UpdateBucketDto"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"updateBucket"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"id"},"value":{"kind":"Variable","name":{"kind":"Name","value":"id"}}},{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"BucketWithDevicesFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"BucketPermissionsFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"ResourcePermissionsDto"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"canWrite"}},{"kind":"Field","name":{"kind":"Name","value":"canDelete"}},{"kind":"Field","name":{"kind":"Name","value":"canAdmin"}},{"kind":"Field","name":{"kind":"Name","value":"canRead"}},{"kind":"Field","name":{"kind":"Name","value":"isOwner"}},{"kind":"Field","name":{"kind":"Name","value":"isSharedWithMe"}},{"kind":"Field","name":{"kind":"Name","value":"sharedCount"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"BucketFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Bucket"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"description"}},{"kind":"Field","name":{"kind":"Name","value":"color"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"iconAttachmentUuid"}},{"kind":"Field","name":{"kind":"Name","value":"iconUrl"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"isProtected"}},{"kind":"Field","name":{"kind":"Name","value":"isPublic"}},{"kind":"Field","name":{"kind":"Name","value":"isAdmin"}},{"kind":"Field","name":{"kind":"Name","value":"preset"}},{"kind":"Field","name":{"kind":"Name","value":"externalNotifySystem"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"baseUrl"}},{"kind":"Field","name":{"kind":"Name","value":"type"}}]}},{"kind":"Field","name":{"kind":"Name","value":"externalSystemChannel"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"BucketWithDevicesFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Bucket"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"BucketFragment"}},{"kind":"Field","name":{"kind":"Name","value":"user"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"UserFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"permissions"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"EntityPermissionFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"userBucket"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"UserBucketFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"userPermissions"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"BucketPermissionsFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"UserFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"User"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"email"}},{"kind":"Field","name":{"kind":"Name","value":"username"}},{"kind":"Field","name":{"kind":"Name","value":"firstName"}},{"kind":"Field","name":{"kind":"Name","value":"lastName"}},{"kind":"Field","name":{"kind":"Name","value":"avatar"}},{"kind":"Field","name":{"kind":"Name","value":"hasPassword"}},{"kind":"Field","name":{"kind":"Name","value":"role"}},{"kind":"Field","name":{"kind":"Name","value":"identities"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"email"}},{"kind":"Field","name":{"kind":"Name","value":"providerType"}},{"kind":"Field","name":{"kind":"Name","value":"metadata"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}}]}},{"kind":"Field","name":{"kind":"Name","value":"buckets"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"description"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"color"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}}]}},{"kind":"Field","name":{"kind":"Name","value":"devices"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"platform"}},{"kind":"Field","name":{"kind":"Name","value":"deviceName"}},{"kind":"Field","name":{"kind":"Name","value":"deviceModel"}},{"kind":"Field","name":{"kind":"Name","value":"osVersion"}},{"kind":"Field","name":{"kind":"Name","value":"onlyLocal"}},{"kind":"Field","name":{"kind":"Name","value":"lastUsed"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"metadata"}}]}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"EntityPermissionFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"EntityPermission"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"resourceType"}},{"kind":"Field","name":{"kind":"Name","value":"resourceId"}},{"kind":"Field","name":{"kind":"Name","value":"permissions"}},{"kind":"Field","name":{"kind":"Name","value":"expiresAt"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"inviteCodeId"}},{"kind":"Field","name":{"kind":"Name","value":"user"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"UserFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"grantedBy"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"UserFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"UserBucketFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"UserBucket"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"userId"}},{"kind":"Field","name":{"kind":"Name","value":"bucketId"}},{"kind":"Field","name":{"kind":"Name","value":"magicCode"}},{"kind":"Field","name":{"kind":"Name","value":"customName"}},{"kind":"Field","name":{"kind":"Name","value":"snoozeUntil"}},{"kind":"Field","name":{"kind":"Name","value":"snoozes"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"days"}},{"kind":"Field","name":{"kind":"Name","value":"timeFrom"}},{"kind":"Field","name":{"kind":"Name","value":"timeTill"}},{"kind":"Field","name":{"kind":"Name","value":"isEnabled"}}]}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"user"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"UserFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"bucket"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"BucketFragment"}}]}}]}}]} as unknown as DocumentNode;
 export type UpdateBucketMutationFn = Apollo.MutationFunction<UpdateBucketMutation, UpdateBucketMutationVariables>;
 
@@ -8436,6 +8566,23 @@ export type TriggerLogCleanupMutationResult = Apollo.MutationResult<TriggerLogCl
 export type TriggerLogCleanupMutationOptions = Apollo.BaseMutationOptions<TriggerLogCleanupMutation, TriggerLogCleanupMutationVariables>;
 export const TriggerMessagesCleanupDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"TriggerMessagesCleanup"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"triggerMessagesCleanup"}}]}}]} as unknown as DocumentNode;
 export type TriggerMessagesCleanupMutationFn = Apollo.MutationFunction<TriggerMessagesCleanupMutation, TriggerMessagesCleanupMutationVariables>;
+
+/**
+ * __useTriggerMessagesCleanupMutation__
+ *
+ * To run a mutation, you first call `useTriggerMessagesCleanupMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useTriggerMessagesCleanupMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [triggerMessagesCleanupMutation, { data, loading, error }] = useTriggerMessagesCleanupMutation({
+ *   variables: {
+ *   },
+ * });
+ */
 export function useTriggerMessagesCleanupMutation(baseOptions?: ApolloReactHooks.MutationHookOptions<TriggerMessagesCleanupMutation, TriggerMessagesCleanupMutationVariables>) {
         const options = {...defaultOptions, ...baseOptions}
         return ApolloReactHooks.useMutation<TriggerMessagesCleanupMutation, TriggerMessagesCleanupMutationVariables>(TriggerMessagesCleanupDocument, options);
@@ -8445,6 +8592,23 @@ export type TriggerMessagesCleanupMutationResult = Apollo.MutationResult<Trigger
 export type TriggerMessagesCleanupMutationOptions = Apollo.BaseMutationOptions<TriggerMessagesCleanupMutation, TriggerMessagesCleanupMutationVariables>;
 export const TriggerAttachmentsCleanupDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"TriggerAttachmentsCleanup"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"triggerAttachmentsCleanup"}}]}}]} as unknown as DocumentNode;
 export type TriggerAttachmentsCleanupMutationFn = Apollo.MutationFunction<TriggerAttachmentsCleanupMutation, TriggerAttachmentsCleanupMutationVariables>;
+
+/**
+ * __useTriggerAttachmentsCleanupMutation__
+ *
+ * To run a mutation, you first call `useTriggerAttachmentsCleanupMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useTriggerAttachmentsCleanupMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [triggerAttachmentsCleanupMutation, { data, loading, error }] = useTriggerAttachmentsCleanupMutation({
+ *   variables: {
+ *   },
+ * });
+ */
 export function useTriggerAttachmentsCleanupMutation(baseOptions?: ApolloReactHooks.MutationHookOptions<TriggerAttachmentsCleanupMutation, TriggerAttachmentsCleanupMutationVariables>) {
         const options = {...defaultOptions, ...baseOptions}
         return ApolloReactHooks.useMutation<TriggerAttachmentsCleanupMutation, TriggerAttachmentsCleanupMutationVariables>(TriggerAttachmentsCleanupDocument, options);
@@ -8454,6 +8618,23 @@ export type TriggerAttachmentsCleanupMutationResult = Apollo.MutationResult<Trig
 export type TriggerAttachmentsCleanupMutationOptions = Apollo.BaseMutationOptions<TriggerAttachmentsCleanupMutation, TriggerAttachmentsCleanupMutationVariables>;
 export const TriggerSessionsCleanupDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"TriggerSessionsCleanup"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"triggerSessionsCleanup"}}]}}]} as unknown as DocumentNode;
 export type TriggerSessionsCleanupMutationFn = Apollo.MutationFunction<TriggerSessionsCleanupMutation, TriggerSessionsCleanupMutationVariables>;
+
+/**
+ * __useTriggerSessionsCleanupMutation__
+ *
+ * To run a mutation, you first call `useTriggerSessionsCleanupMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useTriggerSessionsCleanupMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [triggerSessionsCleanupMutation, { data, loading, error }] = useTriggerSessionsCleanupMutation({
+ *   variables: {
+ *   },
+ * });
+ */
 export function useTriggerSessionsCleanupMutation(baseOptions?: ApolloReactHooks.MutationHookOptions<TriggerSessionsCleanupMutation, TriggerSessionsCleanupMutationVariables>) {
         const options = {...defaultOptions, ...baseOptions}
         return ApolloReactHooks.useMutation<TriggerSessionsCleanupMutation, TriggerSessionsCleanupMutationVariables>(TriggerSessionsCleanupDocument, options);
@@ -8463,6 +8644,23 @@ export type TriggerSessionsCleanupMutationResult = Apollo.MutationResult<Trigger
 export type TriggerSessionsCleanupMutationOptions = Apollo.BaseMutationOptions<TriggerSessionsCleanupMutation, TriggerSessionsCleanupMutationVariables>;
 export const TriggerSystemAccessTokenResetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"TriggerSystemAccessTokenReset"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"triggerSystemAccessTokenReset"}}]}}]} as unknown as DocumentNode;
 export type TriggerSystemAccessTokenResetMutationFn = Apollo.MutationFunction<TriggerSystemAccessTokenResetMutation, TriggerSystemAccessTokenResetMutationVariables>;
+
+/**
+ * __useTriggerSystemAccessTokenResetMutation__
+ *
+ * To run a mutation, you first call `useTriggerSystemAccessTokenResetMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useTriggerSystemAccessTokenResetMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [triggerSystemAccessTokenResetMutation, { data, loading, error }] = useTriggerSystemAccessTokenResetMutation({
+ *   variables: {
+ *   },
+ * });
+ */
 export function useTriggerSystemAccessTokenResetMutation(baseOptions?: ApolloReactHooks.MutationHookOptions<TriggerSystemAccessTokenResetMutation, TriggerSystemAccessTokenResetMutationVariables>) {
         const options = {...defaultOptions, ...baseOptions}
         return ApolloReactHooks.useMutation<TriggerSystemAccessTokenResetMutation, TriggerSystemAccessTokenResetMutationVariables>(TriggerSystemAccessTokenResetDocument, options);

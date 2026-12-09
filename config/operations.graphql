@@ -273,6 +273,19 @@ query GetNotifications {
   }
 }
 
+query GetNotificationsPage($input: NotificationsPageInput!) {
+  notificationsPage(input: $input) {
+    items {
+      ...NotificationFragment
+    }
+    nextCursor {
+      createdAt
+      id
+    }
+    hasMore
+  }
+}
+
 query GetNotification($id: String!) {
   notification(id: $id) {
     ...NotificationFragment
@@ -504,6 +517,11 @@ mutation UpdateReceivedNotifications($id: String!) {
     updatedCount
     success
   }
+}
+
+# Client-side telemetry (sync duration, JS hangs, boot timing)
+mutation ReportClientMetrics($input: ClientMetricsInput!) {
+  reportClientMetrics(input: $input)
 }
 
 mutation UpdateBucket($id: String!, $input: UpdateBucketDto!) {
