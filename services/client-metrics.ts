@@ -42,27 +42,41 @@ export function reportClientMetric(metric: ClientMetric): void {
 }
 
 let hangDetectorStarted = false;
+let hangTimer: ReturnType<typeof setInterval> | null = null;
 
-/** Starts a drift timer; a tick fired > 2s late is reported as a `hang` (JS thread blocked). */
+function runHangTimer(): void {
+  if (hangTimer) return;
+  let expected = Date.now() + HANG_TICK_MS;
+  hangTimer = setInterval(() => {
+    const fired = Date.now();
+    const overrun = measureTimerDrift(expected, fired);
+    expected = fired + HANG_TICK_MS;
+    if (overrun > 0) {
+      reportClientMetric({ kind: 'hang', durationMs: overrun, message: 'js-thread-blocked' });
+    }
+  }, HANG_TICK_MS);
+}
+
+function stopHangTimer(): void {
+  if (!hangTimer) return;
+  clearInterval(hangTimer);
+  hangTimer = null;
+}
+
+/**
+ * Drift timer; a tick fired > 2s late is reported as a `hang` (JS thread blocked). Runs only in the
+ * foreground: it is stopped in background (no 500 ms wakeups burning battery, no suspension
+ * mistaken for a hang) and restarted with a fresh baseline on resume.
+ */
 export function startHangDetector(): void {
   if (hangDetectorStarted || Platform.OS === 'web') return;
   hangDetectorStarted = true;
 
-  let expected = Date.now() + HANG_TICK_MS;
-  let lastTickForeground = AppState.currentState === 'active';
-  setInterval(() => {
-    const fired = Date.now();
-    const overrun = measureTimerDrift(expected, fired);
-    expected = fired + HANG_TICK_MS;
-    // A backgrounded app is suspended by the OS, which looks like a hang. The first tick after
-    // resume is late by the whole suspension, so only ticks that start and end in foreground count.
-    const foreground = AppState.currentState === 'active';
-    const wasForeground = lastTickForeground;
-    lastTickForeground = foreground;
-    if (overrun > 0 && foreground && wasForeground) {
-      reportClientMetric({ kind: 'hang', durationMs: overrun, message: 'js-thread-blocked' });
-    }
-  }, HANG_TICK_MS);
+  if (AppState.currentState === 'active') runHangTimer();
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') runHangTimer();
+    else stopHangTimer();
+  });
 }
 
 /** Reports time from process start to the first rendered screen. Call once, when the UI is ready. */
