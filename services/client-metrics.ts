@@ -49,12 +49,17 @@ export function startHangDetector(): void {
   hangDetectorStarted = true;
 
   let expected = Date.now() + HANG_TICK_MS;
+  let lastTickForeground = AppState.currentState === 'active';
   setInterval(() => {
     const fired = Date.now();
     const overrun = measureTimerDrift(expected, fired);
     expected = fired + HANG_TICK_MS;
-    // A backgrounded app is suspended by the OS, which looks like a hang; only count foreground.
-    if (overrun > 0 && AppState.currentState === 'active') {
+    // A backgrounded app is suspended by the OS, which looks like a hang. The first tick after
+    // resume is late by the whole suspension, so only ticks that start and end in foreground count.
+    const foreground = AppState.currentState === 'active';
+    const wasForeground = lastTickForeground;
+    lastTickForeground = foreground;
+    if (overrun > 0 && foreground && wasForeground) {
       reportClientMetric({ kind: 'hang', durationMs: overrun, message: 'js-thread-blocked' });
     }
   }, HANG_TICK_MS);

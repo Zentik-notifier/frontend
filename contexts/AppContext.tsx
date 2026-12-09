@@ -30,6 +30,7 @@ import {
 } from "@/hooks/usePushNotifications";
 import { refreshNotificationQueries } from "@/hooks/notifications/useNotificationQueries";
 import { initializeBackgroundTasks } from "@/services/background-tasks";
+import { reportBootTiming, startHangDetector } from "@/services/client-metrics";
 import { closeSharedCacheDb, openSharedCacheDb } from "@/services/db-setup";
 import { logger } from "@/services/logger";
 import * as Localization from "expo-localization";
@@ -166,7 +167,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Best-effort: iOS/Android scheduling is OS-controlled; interval is a minimum hint.
     initializeBackgroundTasks();
+    startHangDetector();
   }, []);
+
+  useEffect(() => {
+    if (!isInitializing) reportBootTiming();
+  }, [isInitializing]);
 
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
