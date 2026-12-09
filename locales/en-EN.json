@@ -2625,7 +2625,8 @@
       "prometheus": "Prometheus Metrics",
       "systemAccessTokens": "System Access Tokens",
       "externalNotifySystems": "External Notify Systems",
-      "cronJobs": "Cron Jobs"
+      "cronJobs": "Cron Jobs",
+      "pushRelay": "Push relay"
     },
     "cronJobs": {
       "description": "Manually run a scheduled job on demand",
@@ -2724,7 +2725,12 @@
       "PrometheusEnabled": "Enable Prometheus Metrics",
       "ChangelogRemoteServer": "Changelog Remote Server URL",
       "EnableSystemTokenRequests": "Enable System Token Requests",
-      "ExternalNotifySystemsEnabled": "Enable external notify systems (NTFY, Gotify)"
+      "ExternalNotifySystemsEnabled": "Enable external notify systems (NTFY, Gotify)",
+      "RelayDevicesEnabled": "Enable anonymous push relay",
+      "RateLimitRelayBurst": "Relay burst limit (requests)",
+      "RateLimitRelayDaily": "Relay daily limit (pushes per device)",
+      "RateLimitRelayMonthly": "Relay monthly limit (pushes per device)",
+      "PushAllowedAppIds": "Allowed app IDs (comma separated)"
     },
     "JwtAccessTokenExpiration": "JWT Access Token Expiration",
     "JwtRefreshTokenExpiration": "JWT Refresh Token Expiration",

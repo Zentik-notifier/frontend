@@ -2629,6 +2629,7 @@ export interface Translation {
       systemAccessTokens: string;
       externalNotifySystems: string;
       cronJobs: string;
+      pushRelay: string;
     };
     cronJobs: {
       description: string;
@@ -2728,6 +2729,11 @@ export interface Translation {
       ChangelogRemoteServer: string;
       EnableSystemTokenRequests: string;
       ExternalNotifySystemsEnabled: string;
+      RelayDevicesEnabled: string;
+      RateLimitRelayBurst: string;
+      RateLimitRelayDaily: string;
+      RateLimitRelayMonthly: string;
+      PushAllowedAppIds: string;
     };
     JwtAccessTokenExpiration: string;
     JwtRefreshTokenExpiration: string;

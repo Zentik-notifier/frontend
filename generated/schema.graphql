@@ -1246,6 +1246,7 @@ enum ServerSettingType {
   MessagesDeleteJobEnabled
   MessagesMaxAge
   PrometheusEnabled
+  PushAllowedAppIds
   PushNotificationsPassthroughServer
   PushPassthroughToken
   RateLimitBlockMs
@@ -1253,8 +1254,12 @@ enum ServerSettingType {
   RateLimitLimit
   RateLimitMessagesRps
   RateLimitMessagesTtlMs
+  RateLimitRelayBurst
+  RateLimitRelayDaily
+  RateLimitRelayMonthly
   RateLimitTrustProxyEnabled
   RateLimitTtlMs
+  RelayDevicesEnabled
   ResendApiKey
   ServerFilesDirectory
   ServerStableIdentifier

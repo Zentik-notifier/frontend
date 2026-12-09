@@ -2387,7 +2387,8 @@
       "prometheus": "Metriche Prometheus",
       "systemAccessTokens": "Token di Accesso di Sistema",
       "externalNotifySystems": "Sistemi di notifica esterni",
-      "cronJobs": "Job pianificati"
+      "cronJobs": "Job pianificati",
+      "pushRelay": "Relay push"
     },
     "cronJobs": {
       "description": "Esegui manualmente un job pianificato",
@@ -2469,7 +2470,12 @@
       "PrometheusEnabled": "Abilita Metriche Prometheus",
       "EnableSystemTokenRequests": "Abilita Richieste Token di Sistema",
       "ExternalNotifySystemsEnabled": "Abilita sistemi di notifica esterni (NTFY, Gotify)",
-      "ChangelogRemoteServer": "URL server remoto per i changelog"
+      "ChangelogRemoteServer": "URL server remoto per i changelog",
+      "RelayDevicesEnabled": "Abilita relay push anonimo",
+      "RateLimitRelayBurst": "Limite burst relay (richieste)",
+      "RateLimitRelayDaily": "Limite giornaliero relay (push per dispositivo)",
+      "RateLimitRelayMonthly": "Limite mensile relay (push per dispositivo)",
+      "PushAllowedAppIds": "ID app consentiti (separati da virgola)"
     },
     "authentication": "Authentication & JWT",
     "apnPush": "Apple Push Notifications (APN)",

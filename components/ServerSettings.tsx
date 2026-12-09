@@ -99,6 +99,10 @@ const settingSections: Record<string, SectionConfig> = {
         key: ServerSettingType.ApnProduction,
         dependsOn: { field: ServerSettingType.ApnPush, values: ["Onboard"] },
       },
+      {
+        key: ServerSettingType.PushAllowedAppIds,
+        dependsOn: { field: ServerSettingType.ApnPush, values: ["Onboard"] },
+      },
     ],
   },
   firebasePush: {
@@ -161,6 +165,34 @@ const settingSections: Record<string, SectionConfig> = {
     title: "Changelog",
     icon: "history",
     settings: [ServerSettingType.ChangelogRemoteServer],
+  },
+  pushRelay: {
+    title: "Push relay",
+    icon: "transit-connection-variant",
+    settings: [
+      ServerSettingType.RelayDevicesEnabled,
+      {
+        key: ServerSettingType.RateLimitRelayBurst,
+        dependsOn: {
+          field: ServerSettingType.RelayDevicesEnabled,
+          values: [true],
+        },
+      },
+      {
+        key: ServerSettingType.RateLimitRelayDaily,
+        dependsOn: {
+          field: ServerSettingType.RelayDevicesEnabled,
+          values: [true],
+        },
+      },
+      {
+        key: ServerSettingType.RateLimitRelayMonthly,
+        dependsOn: {
+          field: ServerSettingType.RelayDevicesEnabled,
+          values: [true],
+        },
+      },
+    ],
   },
   email: {
     title: "Email Configuration",
