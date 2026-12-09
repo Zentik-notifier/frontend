@@ -60,6 +60,20 @@ export function pickAckTarget(
   return newestId === lastAckedId ? null : newestId;
 }
 
+/**
+ * Items newer than the last acknowledged one, for an ASCENDING (createdAt,id) list.
+ * UUIDs are not ordered, so position in the list decides. When the acknowledged id is
+ * not in the list (older than the fetched window, or unknown) the whole list is unseen.
+ */
+export function selectUnseen<T extends SyncItem>(
+  itemsAscending: readonly T[],
+  lastSeenId: string | null | undefined
+): T[] {
+  if (!lastSeenId) return [...itemsAscending];
+  const at = itemsAscending.findIndex((n) => n.id === lastSeenId);
+  return at < 0 ? [...itemsAscending] : itemsAscending.slice(at + 1);
+}
+
 /** Start of the first-sync window: now minus the local retention window. */
 export function computeCreatedAfter(
   nowMs: number,

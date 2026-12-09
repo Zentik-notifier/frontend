@@ -16,6 +16,9 @@ import {
 import { settingsService } from '../settings-service';
 import {
   computeCreatedAfter,
+  createSingleFlight,
+  SYNC_MAX_PAGES,
+  SYNC_PAGE_SIZE,
   isUnknownFieldError,
   pickAckTarget,
   pickNewest,
@@ -159,4 +162,58 @@ export async function syncNotificationsFromNetwork(
   const r = await syncLegacy(client);
   await acknowledgeNewest(client, r.newest?.id ?? null);
   return { itemCount: r.itemCount, pages: r.pages, payloadBytes: r.payloadBytes, usedFallback: true };
+}
+
+const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const recentFlight = createSingleFlight<NotificationFragment[]>(0);
+
+/**
+ * Background tasks (NO_PUSH check, local notifications) need the recent notifications to act
+ * on, not a stored copy. They read a bounded window and never touch the sync cursor: they do
+ * not persist what they read, so advancing the cursor here would make the foreground sync
+ * skip rows it never stored. Result is ascending by (createdAt,id). One run at a time per
+ * JS context; falls back to the legacy query, filtered to the same window, on old servers.
+ */
+export function fetchRecentNotifications(
+  client: ApolloClient<any>,
+  windowMs: number = RECENT_WINDOW_MS
+): Promise<NotificationFragment[]> {
+  return recentFlight.run(async () => {
+    const createdAfter = new Date(Date.now() - windowMs).toISOString();
+    if (pagedSyncSupported) {
+      try {
+        const out: NotificationFragment[] = [];
+        let after: SyncCursor | null = null;
+        for (let page = 0; page < SYNC_MAX_PAGES; page++) {
+          const res: { data?: GetNotificationsPageQuery } = await client.query<GetNotificationsPageQuery>({
+            query: GetNotificationsPageDocument,
+            variables: {
+              input: {
+                limit: SYNC_PAGE_SIZE,
+                ...(after ? { after: { createdAt: after.createdAt, id: after.id } } : { createdAfter }),
+              },
+            },
+            fetchPolicy: 'no-cache',
+          });
+          const p = res.data?.notificationsPage;
+          if (!p) throw new Error('notificationsPage returned no data');
+          out.push(...(p.items as NotificationFragment[]));
+          if (!p.hasMore || !p.nextCursor) break;
+          after = { createdAt: p.nextCursor.createdAt, id: p.nextCursor.id };
+        }
+        return out;
+      } catch (error) {
+        if (!isUnknownFieldError(error)) throw error;
+        pagedSyncSupported = false;
+      }
+    }
+    const res = await client.query<GetNotificationsQuery>({
+      query: GetNotificationsDocument,
+      fetchPolicy: 'no-cache',
+    });
+    const cutoff = Date.parse(createdAfter);
+    return ((res.data?.notifications ?? []) as NotificationFragment[])
+      .filter((n) => Date.parse(n.createdAt) >= cutoff)
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : 1));
+  });
 }

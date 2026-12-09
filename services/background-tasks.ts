@@ -3,11 +3,10 @@ import * as BackgroundFetch from 'expo-background-task';
 import * as Device from 'expo-device';
 import * as TaskManager from 'expo-task-manager';
 import { apolloClient } from '@/config/apollo-client';
+import { fetchRecentNotifications } from './sync/notifications-sync';
 import {
   ChangelogsForModalQuery,
   GetBackendVersionDocument,
-  GetNotificationsDocument,
-  GetNotificationsQuery,
   NotificationDeliveryType,
   NotificationFragment,
 } from '@/generated/gql-operations-generated';
@@ -280,11 +279,8 @@ if (!isWeb) {
             throw new Error('Apollo client not available');
           }
 
-          const result = await apolloClient.query<GetNotificationsQuery>({
-            query: GetNotificationsDocument,
-            fetchPolicy: 'no-cache', // never normalise the full list into the Apollo cache
-          });
-          const notifications: NotificationFragment[] = result.data?.notifications || [];
+          // Bounded, cursor-paged window (never the full list); newest first for the code below.
+          const notifications: NotificationFragment[] = (await fetchRecentNotifications(apolloClient)).reverse();
           logger.info('Fetched notifications for NO_PUSH check', { totalNotifications: notifications.length }, 'NoPushCheckTask');
 
           if (notifications.length === 0) {

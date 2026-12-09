@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  selectUnseen,
   computeCreatedAfter,
   createSingleFlight,
   isUnknownFieldError,
@@ -154,5 +155,18 @@ describe('in-flight guard', () => {
     const flight = createSingleFlight<number>();
     await assert.rejects(flight.run(async () => { throw new Error('x'); }));
     assert.equal(await flight.run(async () => 7), 7);
+  });
+});
+
+describe('selectUnseen (background lastSeenId gate)', () => {
+  // ids are deliberately NOT in lexical order: UUIDs carry no ordering
+  const items = [{ id: 'zz', createdAt: '2026-01-01T00:00:00Z' }, { id: 'aa', createdAt: '2026-01-02T00:00:00Z' }, { id: 'mm', createdAt: '2026-01-03T00:00:00Z' }];
+  it('returns what follows the acknowledged id by position, not by id comparison', () => {
+    assert.deepEqual(selectUnseen(items, 'zz').map((i) => i.id), ['aa', 'mm']);
+    assert.deepEqual(selectUnseen(items, 'mm'), []);
+  });
+  it('treats everything as unseen when nothing or an out-of-window id was acknowledged', () => {
+    assert.equal(selectUnseen(items, null).length, 3);
+    assert.equal(selectUnseen(items, 'gone').length, 3);
   });
 });

@@ -1,10 +1,12 @@
 import { apolloClient, subscriptionsEnabledVar } from '@/config/apollo-client';
-import { GetNotificationsDocument, NotificationCreatedDocument, NotificationFragment } from '@/generated/gql-operations-generated';
+import { NotificationCreatedDocument, NotificationFragment } from '@/generated/gql-operations-generated';
 import { NotificationActionCallbacks } from '@/hooks/useNotificationActions';
 import * as BackgroundFetch from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { settingsService } from './settings-service';
+import { fetchRecentNotifications } from './sync/notifications-sync';
+import { pickAckTarget, pickNewest, selectUnseen } from './sync/notifications-sync-core';
 
 export type DeliveryMode = 'nativePush' | 'gqlRealtime' | 'backgroundFetch';
 
@@ -68,27 +70,24 @@ class LocalNotificationsService {
         TaskManager.defineTask(BACKGROUND_TASK, async () => {
           try {
             const lastSeenId = settingsService.getSettings().notificationsLastSeenId;
-            const res = await apolloClient?.query({
-              query: GetNotificationsDocument,
-              fetchPolicy: 'no-cache'
-            });
+            if (!apolloClient) return;
+            const notifications = await fetchRecentNotifications(apolloClient);
+            const unseen = selectUnseen(notifications, lastSeenId);
 
-            const notifications: any[] = (res?.data as any)?.notifications ?? [];
-            const unseen = lastSeenId ? notifications.filter((n) => n.id > lastSeenId) : notifications;
-
-            for (const n of unseen.slice(0, 5)) {
+            for (const n of unseen.slice(-5)) {
               await Notifications.scheduleNotificationAsync({
                 content: {
-                  title: n.title ?? 'Zentik',
-                  body: n.body ?? '',
+                  title: n.message.title ?? 'Zentik',
+                  body: n.message.body ?? '',
                   data: { id: n.id }
                 },
                 trigger: null,
               });
             }
 
-            if (notifications[0]?.id) {
-              await settingsService.setNotificationsLastSeenId(notifications[0].id);
+            const target = pickAckTarget(pickNewest(notifications)?.id, lastSeenId);
+            if (target) {
+              await settingsService.setNotificationsLastSeenId(target);
             }
           } catch (e) {
             console.warn('⚠️ Background fetch task failed:', e);
