@@ -206,5 +206,9 @@ export function createSingleFlight<T>(minIntervalMs = 0, now: () => number = Dat
       return p;
     },
     isRunning: () => inFlight !== null,
+    /** Something changed on the server: the next non-forced call must run, not reuse. */
+    invalidate(): void {
+      lastResult = null;
+    },
   };
 }

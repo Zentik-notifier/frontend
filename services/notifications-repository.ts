@@ -271,6 +271,8 @@ export async function removeNotificationFromCache(notificationId: string): Promi
  * Only handles data deletion, query cleanup is handled by the queries layer
  */
 export async function clearAllNotificationsFromCache(): Promise<void> {
+  // Cleared first: a stale cursor over an emptied store would skip everything it covered.
+  await (await import('./sync/sync-cursor-store')).clearSyncCursors();
   await executeQuery(async (db) => {
     try {
       console.log('[clearAllNotificationsFromCache] Starting complete cache clear...');
@@ -498,6 +500,20 @@ export async function getNewestCachedNotificationId(): Promise<string | null> {
     );
     return (row?.id as string | undefined) ?? null;
   }, 'getNewestCachedNotificationId');
+}
+
+/**
+ * True when the local store holds at least one notification. Android has no local store (false).
+ */
+export async function hasCachedNotifications(): Promise<boolean> {
+  if (Platform.OS === 'android') return false;
+  return await executeQuery(async (db) => {
+    if (Platform.OS === 'web') {
+      return ((await db.count('notifications')) as number) > 0;
+    }
+    const row = await db.getFirstAsync('SELECT 1 AS present FROM notifications LIMIT 1');
+    return !!row;
+  }, 'hasCachedNotifications');
 }
 
 /**

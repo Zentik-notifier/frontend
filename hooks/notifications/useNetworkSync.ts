@@ -40,6 +40,11 @@ export interface NetworkSyncResult {
 const SYNC_MIN_INTERVAL_MS = 15_000;
 const syncFlight = createSingleFlight<NetworkSyncResult>(SYNC_MIN_INTERVAL_MS);
 
+/** A push arrived or a notification was tapped: the next sync must not reuse a recent result. */
+export function invalidateRecentSync(): void {
+    syncFlight.invalidate();
+}
+
 export function useNetworkSync() {
     const queryClient = useQueryClient();
     const apolloClient = useApolloClient();

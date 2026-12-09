@@ -601,6 +601,8 @@ export async function closeSharedCacheDb(): Promise<void> {
  */
 export async function deleteSQLiteDatabase(): Promise<void> {
   integrityVerifiedThisLaunch = false; // the file is about to be replaced
+  // The sync cursor claims the deleted rows are stored; recovery and reset paths all end here.
+  await (await import('./sync/sync-cursor-store')).clearSyncCursors();
   if (Platform.OS === 'web') {
     console.log('[DB] Web platform uses IndexedDB, use browser tools to clear data');
     return;
@@ -951,6 +953,7 @@ function splitSqlStatements(sqlDump: string): string[] {
  */
 export async function importSQLiteDatabaseFromFile(filePath: string): Promise<void> {
   integrityVerifiedThisLaunch = false; // the file is about to be replaced
+  await (await import('./sync/sync-cursor-store')).clearSyncCursors();
   if (Platform.OS === 'web') {
     throw new Error('Database import is only available on mobile platforms');
   }

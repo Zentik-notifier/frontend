@@ -4,8 +4,8 @@ import { NotificationActionCallbacks } from '@/hooks/useNotificationActions';
 import * as BackgroundFetch from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
-import { settingsService } from './settings-service';
 import { fetchRecentNotifications } from './sync/notifications-sync';
+import { syncCursorStore } from './sync/sync-cursor-store';
 import { pickAckTarget, pickNewest, selectUnseen } from './sync/notifications-sync-core';
 
 export type DeliveryMode = 'nativePush' | 'gqlRealtime' | 'backgroundFetch';
@@ -69,10 +69,10 @@ class LocalNotificationsService {
       try {
         TaskManager.defineTask(BACKGROUND_TASK, async () => {
           try {
-            const lastSeenId = settingsService.getSettings().notificationsLastSeenId;
+            const lastNotifiedId = await syncCursorStore.getLocallyNotifiedId();
             if (!apolloClient) return;
             const notifications = await fetchRecentNotifications(apolloClient);
-            const unseen = selectUnseen(notifications, lastSeenId);
+            const unseen = selectUnseen(notifications, lastNotifiedId);
 
             for (const n of unseen.slice(-5)) {
               await Notifications.scheduleNotificationAsync({
@@ -85,9 +85,10 @@ class LocalNotificationsService {
               });
             }
 
-            const target = pickAckTarget(pickNewest(notifications)?.id, lastSeenId);
+            // Separate from the server ack marker: notifying locally must not suppress the receipt ack.
+            const target = pickAckTarget(pickNewest(notifications)?.id, lastNotifiedId);
             if (target) {
-              await settingsService.setNotificationsLastSeenId(target);
+              await syncCursorStore.setLocallyNotifiedId(target);
             }
           } catch (e) {
             console.warn('⚠️ Background fetch task failed:', e);

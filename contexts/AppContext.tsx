@@ -243,6 +243,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     console.debug("🧹 Clearing tokens and setting logout state...");
     await settingsService.clearTokens();
+    await (await import("@/services/sync/sync-cursor-store")).clearSyncCursors();
     // Clear any stored redirect intent
     try {
       await settingsRepository.removeSetting("auth_redirectAfterLogin");

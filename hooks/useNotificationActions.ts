@@ -22,6 +22,7 @@ import {
   useUpdateDeviceTokenMutation
 } from '../generated/gql-operations-generated';
 import { useI18n } from './useI18n';
+import { invalidateRecentSync } from './notifications/useNetworkSync';
 
 /**
  * Hook that provides callbacks for handling notification actions
@@ -326,6 +327,7 @@ export function useNotificationActions() {
 
         // Notification is already saved in DB by push notification system
         // Just invalidate React Query cache to refresh all lists
+        invalidateRecentSync();
         await refreshNotificationQueries(queryClient);
       } catch (e) {
         console.warn('[useNotificationActions] Failed to handle push notification:', e);
