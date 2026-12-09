@@ -16,11 +16,15 @@ export interface NotificationSyncStats {
   pages: number;
   payloadBytes: number;
   usedFallback: boolean;
+  /** True when the device cannot sync yet (no device token, or registration not saved). */
+  skipped?: boolean;
 }
 
 /** Everything the sync touches, injected so the orchestration is testable without RN. */
 export interface SyncDeps<T extends SyncItem> {
   serverUrl: () => string;
+  /** A web device has none until push is granted; the device-scoped queries need it. */
+  hasDeviceToken: () => boolean;
   retentionDays: () => number | undefined;
   now: () => number;
   fetchPage: (args: FetchPageArgs) => Promise<SyncPage<T>>;
@@ -51,6 +55,24 @@ export async function runNotificationsSync<T extends SyncItem>(
   deps: SyncDeps<T>,
   userId: string
 ): Promise<NotificationSyncStats> {
+  if (!deps.hasDeviceToken()) return SKIPPED;
+  try {
+    return await syncWithToken(deps, userId);
+  } catch (error) {
+    // First login: the sync can run before the device registration is saved. Not a failure;
+    // the caller syncs again once the device token is available.
+    if (isDeviceNotReadyError(error)) return SKIPPED;
+    throw error;
+  }
+}
+
+const SKIPPED: NotificationSyncStats = { itemCount: 0, pages: 0, payloadBytes: 0, usedFallback: false, skipped: true };
+
+export function isDeviceNotReadyError(error: unknown): boolean {
+  return /Device not found/i.test((error as { message?: string } | null)?.message ?? '');
+}
+
+async function syncWithToken<T extends SyncItem>(deps: SyncDeps<T>, userId: string): Promise<NotificationSyncStats> {
   const serverUrl = deps.serverUrl();
 
   const acknowledge = async (newestId: string | null) => {

@@ -286,6 +286,11 @@ query GetNotificationsPage($input: NotificationsPageInput!) {
   }
 }
 
+# User-scoped: works for a device with no device token yet (web before push is granted).
+query UserHasNotifications {
+  userHasNotifications
+}
+
 query GetNotification($id: String!) {
   notification(id: $id) {
     ...NotificationFragment

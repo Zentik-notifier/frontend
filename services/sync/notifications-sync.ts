@@ -36,6 +36,7 @@ type Page = NonNullable<GetNotificationsPageQuery['notificationsPage']>;
 
 const toSyncDeps = (client: ApolloClient<any>): SyncDeps<NotificationFragment> => ({
   serverUrl: () => settingsService.getApiUrl(),
+  hasDeviceToken: () => !!settingsService.getAuthData().deviceToken,
   retentionDays: () => settingsService.getMaxCachedNotificationsDay(),
   now: Date.now,
   fetchPage: async ({ after, createdAfter, limit }): Promise<SyncPage<NotificationFragment>> => {
@@ -110,6 +111,8 @@ export function fetchRecentNotifications(
   windowMs: number = RECENT_WINDOW_MS
 ): Promise<NotificationFragment[]> {
   return recentFlight.run(async () => {
+    // A web device has no token until push is granted; the device-scoped query would fail.
+    if (!settingsService.getAuthData().deviceToken) return [];
     const createdAfter = new Date(Date.now() - windowMs).toISOString();
     const serverUrl = settingsService.getApiUrl();
     if (pagedSupported.get(serverUrl)) {

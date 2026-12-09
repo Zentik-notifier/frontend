@@ -23,7 +23,7 @@ import {
     UseBucketsStatsOptions,
     UseNotificationsOptions
 } from '@/types/notifications';
-import { useContext } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import {
     useInfiniteQuery,
     useQuery,
@@ -31,7 +31,8 @@ import {
     UseQueryOptions,
     UseQueryResult,
 } from '@tanstack/react-query';
-import { useNetworkSync } from './useNetworkSync';
+import { invalidateRecentSync, useNetworkSync } from './useNetworkSync';
+import { AppContext } from '../../contexts/AppContext';
 
 const APP_STATE_STALE_TIME_MS = 30_000;
 import { notificationKeys } from './notificationKeys';
@@ -221,6 +222,19 @@ export function useNotificationsState(
     const lastUserId = useContext(AuthUserIdContext);
     const isLoggedIn = !!lastUserId;
     const { syncFromNetwork } = useNetworkSync();
+    const deviceToken = useContext(AppContext)?.deviceToken ?? null;
+    const previousDeviceToken = useRef(deviceToken);
+    useEffect(() => {
+        // The first sync after login can run before the device registration is saved and is
+        // skipped; once the token exists, sync again.
+        const hadToken = !!previousDeviceToken.current;
+        previousDeviceToken.current = deviceToken;
+        if (hadToken || !deviceToken || !isLoggedIn) return;
+        invalidateRecentSync();
+        syncFromNetwork({ force: true }).catch((error) => {
+            console.error('[useNotificationsState] Sync after device registration failed:', error);
+        });
+    }, [deviceToken, isLoggedIn, syncFromNetwork]);
     const {
         realtime = false,
         refetchInterval = 0,

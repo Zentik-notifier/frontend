@@ -25,6 +25,8 @@ function setup(over: Partial<{
   failUpsert: boolean;
   pagedError: Error;
   serverUrl: string;
+  noToken: boolean;
+  fetchError: Error;
 }> = {}) {
   const storage = memoryStorage();
   const cursors = createSyncCursorStore(storage);
@@ -32,11 +34,13 @@ function setup(over: Partial<{
   let pageIdx = 0;
   const deps: SyncDeps<Item> = {
     serverUrl: () => over.serverUrl ?? 'https://a.example',
+    hasDeviceToken: () => !over.noToken,
     retentionDays: () => 30,
     now: () => Date.parse('2026-02-01T00:00:00Z'),
     fetchPage: async (args) => {
       calls.pageArgs.push(args);
       if (over.pagedError) throw over.pagedError;
+      if (over.fetchError) throw over.fetchError;
       return over.pages![pageIdx++];
     },
     fetchLegacy: async () => over.legacy ?? [],
@@ -73,6 +77,21 @@ describe('syncNotificationsFromNetwork orchestration', () => {
     const t = setup({ failUpsert: true, pages: [{ items: [item('a', 1)], nextCursor: item('a', 1), hasMore: false }] });
     await assert.rejects(runNotificationsSync(t.deps, 'u1'));
     assert.equal(t.storage.data.size, 0);
+    assert.deepEqual(t.calls.acks, []);
+  });
+
+  it('a device with no token skips the device-scoped sync without calling the server', async () => {
+    const t = setup({ noToken: true, pages: [{ items: [item('a', 1)], nextCursor: item('a', 1), hasMore: false }] });
+    const stats = await runNotificationsSync(t.deps, 'u1');
+    assert.equal(stats.skipped, true);
+    assert.equal(t.calls.pageArgs.length, 0);
+    assert.deepEqual(t.calls.acks, []);
+  });
+
+  it('"Device not found" (registration not saved yet) is a skip, not a failure', async () => {
+    const t = setup({ fetchError: new Error('Device not found') });
+    const stats = await runNotificationsSync(t.deps, 'u1');
+    assert.equal(stats.skipped, true);
     assert.deepEqual(t.calls.acks, []);
   });
 

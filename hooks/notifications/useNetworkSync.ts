@@ -75,8 +75,8 @@ export function useNetworkSync() {
             networkTime = performance.now() - networkStart;
 
             if (notificationsResult.status === 'fulfilled') {
-                const { itemCount, payloadBytes } = notificationsResult.value;
-                reportClientMetric({ kind: 'sync', durationMs: networkTime, payloadBytes, itemCount });
+                const { itemCount, payloadBytes, skipped } = notificationsResult.value;
+                if (!skipped) reportClientMetric({ kind: 'sync', durationMs: networkTime, payloadBytes, itemCount });
             } else {
                 console.error('[useNetworkSync] Notifications sync failed:', notificationsResult.reason);
             }

@@ -481,8 +481,10 @@ export default function NotificationsList({
 
   // Only the server can say the account has never received anything; until it
   // answers we show loading, never the first-run guide.
+  const { deviceToken } = useAppContext();
   const serverEmpty = useServerConfirmedEmpty(
-    !bucketId && !isLoading && !error && notifications.length === 0
+    !bucketId && !isLoading && !error && notifications.length === 0,
+    deviceToken
   );
   const isFirstRun = serverEmpty === "empty";
 

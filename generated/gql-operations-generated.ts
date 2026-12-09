@@ -1658,6 +1658,7 @@ export type Query = {
   userDevice: Maybe<UserDevice>;
   userDevices: Array<UserDevice>;
   /** Get user logs with pagination and filtering */
+  userHasNotifications: Scalars['Boolean']['output'];
   userLogs: PaginatedUserLogs;
   userNotificationStats: UserNotificationStats;
   userSettings: Array<UserSetting>;
@@ -2614,6 +2615,11 @@ export type GetNotificationsPageQueryVariables = Exact<{
 
 
 export type GetNotificationsPageQuery = { __typename?: 'Query', notificationsPage: { __typename?: 'NotificationsPage', hasMore: boolean, items: Array<{ __typename?: 'Notification', id: string, receivedAt: string | null, readAt: string | null, sentAt: string | null, createdAt: string, updatedAt: string, message: { __typename?: 'Message', id: string, title: string, body: string | null, subtitle: string | null, sound: string | null, deliveryType: NotificationDeliveryType, locale: string | null, tags: Array<string> | null, snoozes: Array<number> | null, executionId: string | null, createdAt: string, updatedAt: string, attachments: Array<{ __typename?: 'MessageAttachment', mediaType: MediaType, url: string | null, name: string | null, attachmentUuid: string | null, saveOnServer: boolean | null }> | null, tapAction: { __typename?: 'NotificationAction', type: NotificationActionType, value: string | null, title: string | null, icon: string | null, destructive: boolean | null } | null, actions: Array<{ __typename?: 'NotificationAction', type: NotificationActionType, value: string | null, title: string | null, icon: string | null, destructive: boolean | null }> | null, bucket: { __typename?: 'Bucket', id: string, name: string, description: string | null, color: string | null, icon: string | null, iconAttachmentUuid: string | null, iconUrl: string | null, createdAt: string, updatedAt: string, isProtected: boolean | null, isPublic: boolean | null, isAdmin: boolean | null, preset: string | null, externalSystemChannel: string | null, externalNotifySystem: { __typename?: 'ExternalNotifySystem', id: string, name: string, baseUrl: string, type: ExternalNotifySystemType } | null } } }>, nextCursor: { __typename?: 'NotificationCursor', createdAt: string, id: string } | null } };
+
+export type UserHasNotificationsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type UserHasNotificationsQuery = { __typename?: 'Query', userHasNotifications: boolean };
 
 export type GetNotificationQueryVariables = Exact<{
   id: Scalars['String']['input'];
@@ -4017,6 +4023,43 @@ export type GetNotificationsPageQueryHookResult = ReturnType<typeof useGetNotifi
 export type GetNotificationsPageLazyQueryHookResult = ReturnType<typeof useGetNotificationsPageLazyQuery>;
 export type GetNotificationsPageSuspenseQueryHookResult = ReturnType<typeof useGetNotificationsPageSuspenseQuery>;
 export type GetNotificationsPageQueryResult = Apollo.QueryResult<GetNotificationsPageQuery, GetNotificationsPageQueryVariables>;
+export const UserHasNotificationsDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"UserHasNotifications"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"userHasNotifications"}}]}}]} as unknown as DocumentNode;
+
+/**
+ * __useUserHasNotificationsQuery__
+ *
+ * To run a query within a React component, call `useUserHasNotificationsQuery` and pass it any options that fit your needs.
+ * When your component renders, `useUserHasNotificationsQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useUserHasNotificationsQuery({
+ *   variables: {
+ *   },
+ * });
+ */
+export function useUserHasNotificationsQuery(baseOptions?: ApolloReactHooks.QueryHookOptions<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>(UserHasNotificationsDocument, options);
+      }
+export function useUserHasNotificationsLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>(UserHasNotificationsDocument, options);
+        }
+// @ts-ignore
+export function useUserHasNotificationsSuspenseQuery(baseOptions?: ApolloReactHooks.SuspenseQueryHookOptions<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>;
+export function useUserHasNotificationsSuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<UserHasNotificationsQuery | undefined, UserHasNotificationsQueryVariables>;
+export function useUserHasNotificationsSuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>) {
+          const options = baseOptions === ApolloReactHooks.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useSuspenseQuery<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>(UserHasNotificationsDocument, options);
+        }
+export type UserHasNotificationsQueryHookResult = ReturnType<typeof useUserHasNotificationsQuery>;
+export type UserHasNotificationsLazyQueryHookResult = ReturnType<typeof useUserHasNotificationsLazyQuery>;
+export type UserHasNotificationsSuspenseQueryHookResult = ReturnType<typeof useUserHasNotificationsSuspenseQuery>;
+export type UserHasNotificationsQueryResult = Apollo.QueryResult<UserHasNotificationsQuery, UserHasNotificationsQueryVariables>;
+
 export const GetNotificationDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetNotification"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"id"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"notification"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"id"},"value":{"kind":"Variable","name":{"kind":"Name","value":"id"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"MessageAttachmentFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"MessageAttachment"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"mediaType"}},{"kind":"Field","name":{"kind":"Name","value":"url"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"attachmentUuid"}},{"kind":"Field","name":{"kind":"Name","value":"saveOnServer"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"NotificationActionFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"NotificationAction"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"type"}},{"kind":"Field","name":{"kind":"Name","value":"value"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"destructive"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"MessageFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Message"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"body"}},{"kind":"Field","name":{"kind":"Name","value":"subtitle"}},{"kind":"Field","name":{"kind":"Name","value":"attachments"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"MessageAttachmentFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"tapAction"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationActionFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"actions"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"NotificationActionFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"sound"}},{"kind":"Field","name":{"kind":"Name","value":"deliveryType"}},{"kind":"Field","name":{"kind":"Name","value":"locale"}},{"kind":"Field","name":{"kind":"Name","value":"tags"}},{"kind":"Field","name":{"kind":"Name","value":"snoozes"}},{"kind":"Field","name":{"kind":"Name","value":"executionId"}},{"kind":"Field","name":{"kind":"Name","value":"bucket"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"BucketFragment"}}]}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"NotificationFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Notification"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"receivedAt"}},{"kind":"Field","name":{"kind":"Name","value":"readAt"}},{"kind":"Field","name":{"kind":"Name","value":"sentAt"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"message"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"FragmentSpread","name":{"kind":"Name","value":"MessageFragment"}}]}}]}},{"kind":"FragmentDefinition","name":{"kind":"Name","value":"BucketFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"Bucket"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"description"}},{"kind":"Field","name":{"kind":"Name","value":"color"}},{"kind":"Field","name":{"kind":"Name","value":"icon"}},{"kind":"Field","name":{"kind":"Name","value":"iconAttachmentUuid"}},{"kind":"Field","name":{"kind":"Name","value":"iconUrl"}},{"kind":"Field","name":{"kind":"Name","value":"createdAt"}},{"kind":"Field","name":{"kind":"Name","value":"updatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"isProtected"}},{"kind":"Field","name":{"kind":"Name","value":"isPublic"}},{"kind":"Field","name":{"kind":"Name","value":"isAdmin"}},{"kind":"Field","name":{"kind":"Name","value":"preset"}},{"kind":"Field","name":{"kind":"Name","value":"externalNotifySystem"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"baseUrl"}},{"kind":"Field","name":{"kind":"Name","value":"type"}}]}},{"kind":"Field","name":{"kind":"Name","value":"externalSystemChannel"}}]}}]} as unknown as DocumentNode;
 
 /**
