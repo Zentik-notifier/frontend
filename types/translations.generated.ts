@@ -3063,5 +3063,106 @@ export interface Translation {
     description: string;
     goHome: string;
   };
+  onboardingV3: {
+    title: string;
+    skipForNow: string;
+    back: string;
+    continue: string;
+    finish: string;
+    loading: string;
+    loadError: string;
+    retry: string;
+    setup: {
+      title: string;
+      description: string;
+      bucketNameLabel: string;
+      create: string;
+      creating: string;
+      error: string;
+      advanced: string;
+      advancedHint: string;
+    };
+    done: {
+      title: string;
+      description: string;
+      reuseDescription: string;
+      testButton: string;
+      testSending: string;
+      testSent: string;
+      testFailed: string;
+      testTitle: string;
+      testBody: string;
+      howToSend: string;
+      tokenError: string;
+    };
+    advanced: {
+      title: string;
+      server: string;
+      appearance: string;
+      retention: string;
+      save: string;
+      saveError: string;
+    };
+  };
+  pushPrimer: {
+    title: string;
+    description: string;
+    enable: string;
+    notNow: string;
+    bannerTitle: string;
+    bannerAction: string;
+  };
+  webInstall: {
+    title: string;
+    description: string;
+    ios: string;
+    android: string;
+    desktop: string;
+    generic: string;
+  };
+  deviceRegistration: {
+    errorTitle: string;
+    errorBody: string;
+    retry: string;
+    dismiss: string;
+  };
+  firstNotification: {
+    title: string;
+    description: string;
+    curlLabel: string;
+    copy: string;
+    copied: string;
+    magicTitle: string;
+    magicHint: string;
+    noCredentials: string;
+    resume: string;
+    moreIntegrations: string;
+  };
+  integrations: {
+    title: string;
+    description: string;
+    yourCommand: string;
+    docs: string;
+    curl: {
+      title: string;
+      description: string;
+    };
+    homeassistant: {
+      title: string;
+      description: string;
+    };
+    webhooks: {
+      title: string;
+      description: string;
+    };
+    externalSystems: {
+      title: string;
+      description: string;
+    };
+  };
+  settingsAdvanced: {
+    title: string;
+    description: string;
+  };
 }
 

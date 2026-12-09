@@ -13,6 +13,7 @@ import { localNotifications } from '@/services/local-notifications';
 import { logger } from '@/services/logger';
 import { settingsService } from '@/services/settings-service';
 import { webPushNotificationService } from '@/services/web-push-notifications';
+import { decidePushPrimer, type OsPermission } from '@/utils/onboarding/pushPrimer';
 import { useReactiveVar } from '@apollo/client';
 import * as BackgroundFetch from 'expo-background-task';
 import { getRandomBytesAsync } from 'expo-crypto';
@@ -28,6 +29,25 @@ const isAndroid = Platform.OS === 'android';
 const isIOS = Platform.OS === 'ios' || Platform.OS === 'macos';
 const isSimulator = !Device.isDevice;
 
+/** Current OS notification permission, read without ever triggering the prompt. */
+async function readOsPermission(): Promise<OsPermission> {
+  try {
+    if (isWeb) {
+      if (typeof Notification === 'undefined') return 'unsupported';
+      return Notification.permission === 'default' ? 'undetermined' : Notification.permission;
+    }
+    const { status } = await Notifications.getPermissionsAsync();
+    return status === 'granted' || status === 'denied' ? status : 'undetermined';
+  } catch (e) {
+    console.warn('[usePushNotifications] Could not read OS permission:', e);
+    return 'unsupported';
+  }
+}
+
+export interface DeviceRegistrationError {
+  message: string;
+}
+
 type FirebasePushService = typeof import('@/services/firebase-push-notifications')['firebasePushNotificationService'];
 
 export function usePushNotifications(versions: VersionsInfo) {
@@ -37,6 +57,12 @@ export function usePushNotifications(versions: VersionsInfo) {
   const [pushPermissionError, setPushPermissionError] = useState(false);
   const [init, setInit] = useState(false);
   const [needsPwa, setNeedsPwa] = useState(false);
+  // True while the OS permission prompt is held back behind our own explainer.
+  const [needsPushPrimer, setNeedsPushPrimer] = useState(false);
+  const [pushPrimerDeferred, setPushPrimerDeferred] = useState(
+    () => settingsService.getPushPrimerChoice() === 'deferred'
+  );
+  const [registrationError, setRegistrationError] = useState<DeviceRegistrationError | null>(null);
   const callbacks = useNotificationActions();
   const { cleanup } = useCleanup();
   const firebaseServiceRef = useRef<FirebasePushService | null>(null);
@@ -79,6 +105,18 @@ export function usePushNotifications(versions: VersionsInfo) {
 
     if (pushType?.service) {
       if (pushType.service === NotificationServiceType.Push) {
+        const primer = decidePushPrimer({
+          permission: await readOsPermission(),
+          choice: settingsService.getPushPrimerChoice(),
+        });
+        if (primer === 'show-primer') {
+          console.log("[usePushNotifications] OS permission prompt held behind the explainer");
+          setNeedsPushPrimer(true);
+          setPushPrimerDeferred(settingsService.getPushPrimerChoice() === 'deferred');
+          setInit(true);
+          return;
+        }
+        setNeedsPushPrimer(false);
         console.log("[usePushNotifications] Initializing push notifications...");
         let result;
         if (isWeb) {
@@ -132,15 +170,41 @@ export function usePushNotifications(versions: VersionsInfo) {
     }
   }
 
+  /** The user tapped "Enable" on the explainer: now the OS prompt may fire. */
+  const acceptPushPrimer = async (): Promise<void> => {
+    // Safari only honours the prompt inside the tap's user gesture: ask before
+    // any await, persist the choice afterwards.
+    if (Platform.OS === 'web' && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch (e) {
+        console.warn('[usePushNotifications] Notification.requestPermission failed:', e);
+      }
+    }
+    await settingsService.setPushPrimerChoice('accepted');
+    setPushPrimerDeferred(false);
+    setNeedsPushPrimer(false);
+    await initialize();
+  };
+
+  /** "Not now": no OS prompt; the home banner keeps the way back. */
+  const deferPushPrimer = async (): Promise<void> => {
+    await settingsService.setPushPrimerChoice('deferred');
+    setPushPrimerDeferred(true);
+  };
+
   const registerDevice = async (): Promise<boolean> => {
     console.log("[usePushNotifications] Registering device...");
     setRegisteringDevice(true);
+    setRegistrationError(null);
     let tokenToStore: string | null = null;
     let hasPermissionError = false;
 
     const info = await getDeviceInfo();
     if (!info) {
       console.error("[usePushNotifications] Device infos not retrieved");
+      setRegistrationError({ message: 'device-info-unavailable' });
+      setRegisteringDevice(false);
       return false;
     };
 
@@ -212,11 +276,14 @@ export function usePushNotifications(versions: VersionsInfo) {
         console.log('[usePushNotifications] Device registered successfully');
       } else {
         console.log('[usePushNotifications] Device registration failed, token not found');
+        // A denied permission has its own hint; any other missing token is a failure to surface.
+        if (!hasPermissionError) setRegistrationError({ message: 'token-not-found' });
       }
 
       return !hasPermissionError && !!tokenToStore;
     } catch (e) {
       console.error('[usePushNotifications] RegisterDevice failed:', e);
+      setRegistrationError({ message: e instanceof Error ? e.message : String(e) });
       return false;
     } finally {
       setRegisteringDevice(false);
@@ -443,6 +510,12 @@ export function usePushNotifications(versions: VersionsInfo) {
     registeringDevice,
     pushPermissionError,
     needsPwa,
+    needsPushPrimer,
+    pushPrimerDeferred,
+    acceptPushPrimer,
+    deferPushPrimer,
+    registrationError,
+    clearRegistrationError: () => setRegistrationError(null),
     testNoPushCheckTask,
     checkBackgroundTaskStatus,
     triggerBackgroundTasks,

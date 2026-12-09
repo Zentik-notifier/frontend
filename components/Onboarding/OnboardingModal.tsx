@@ -1,350 +1,219 @@
-import React, { memo, useCallback, useMemo, useState, useEffect } from "react";
-import { KeyboardAvoidingView, Platform, StyleSheet, View, Keyboard } from "react-native";
-import { Button, Modal, Portal, Text, useTheme } from "react-native-paper";
-import { OnboardingProvider, useOnboarding } from "./OnboardingContext";
-import { UsePushNotifications } from "@/hooks/usePushNotifications";
 import { useAppLog } from "@/hooks/useAppLog";
+import { useI18n } from "@/hooks/useI18n";
+import { UsePushNotifications } from "@/hooks/usePushNotifications";
 import { useSettings } from "@/hooks/useSettings";
-import Step1 from "./Step1";
-import Step2 from "./Step2";
-import Step3 from "./Step3";
-import Step4 from "./Step4";
-import Step5 from "./Step5";
-import Step6 from "./Step6";
+import { settingsService } from "@/services/settings-service";
+import React, { memo, useCallback, useState } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
+import { Button, Modal, Portal, Text, useTheme } from "react-native-paper";
+import AdvancedScreen from "./AdvancedScreen";
+import DoneScreen from "./DoneScreen";
+import { OnboardingProvider, useOnboarding } from "./OnboardingContext";
+import SetupScreen from "./SetupScreen";
+import { useOnboardingFlow } from "./useOnboardingFlow";
 
 interface OnboardingModalProps {
   onClose: () => void;
   push: UsePushNotifications;
 }
 
-// Modal Header Component
-interface ModalHeaderProps {
-  onSkip: () => void;
-}
-
-const ModalHeader = memo<ModalHeaderProps>(({ onSkip }) => (
-  <View style={styles.modalHeader}>
-    <Text variant="titleLarge">Setup Wizard</Text>
-    <Button mode="text" onPress={onSkip}>
-      Skip
-    </Button>
-  </View>
-));
-
-ModalHeader.displayName = "ModalHeader";
-
-// Progress Indicator Component
-const ProgressIndicator = memo(() => {
-  const theme = useTheme();
-  const { currentStep } = useOnboarding();
-
-  return (
-    <View style={styles.progressContainer}>
-      {[1, 2, 3, 4, 5, 6].map((step) => (
-        <View
-          key={step}
-          style={[
-            styles.progressDot,
-            {
-              backgroundColor:
-                step <= currentStep
-                  ? theme.colors.primary
-                  : theme.colors.surfaceVariant,
-            },
-          ]}
-        />
-      ))}
-    </View>
-  );
-});
-
-ProgressIndicator.displayName = "ProgressIndicator";
-
-// Navigation Buttons Component
-interface NavigationButtonsProps {
-  onClose: () => void;
-}
-
-const NavigationButtons = memo<NavigationButtonsProps>(({ onClose }) => {
-  const {
-    currentStep,
-    goToPreviousStep,
-    goToNextStep,
-    applySettings,
-    createStep4Resources,
-    createStep1ExternalSystemIfNeeded,
-    isStep4Complete,
-    resetOnboarding,
-  } = useOnboarding();
-  const { completeOnboarding, skipOnboarding } = useSettings();
-  const [isApplying, setIsApplying] = React.useState(false);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const { logAppEvent } = useAppLog();
-
-  useEffect(() => {
-    const showSubscription = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-      () => setKeyboardVisible(true)
-    );
-    const hideSubscription = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-      () => setKeyboardVisible(false)
-    );
-
-    return () => {
-      showSubscription.remove();
-      hideSubscription.remove();
-    };
-  }, []);
-
-  const handleNext = useCallback(async () => {
-    if (currentStep === 1) {
-      setIsApplying(true);
-      try {
-        await createStep1ExternalSystemIfNeeded();
-        goToNextStep();
-      } catch (error) {
-        console.error("[Onboarding] Error creating external system:", error);
-      } finally {
-        setIsApplying(false);
-      }
-    } else if (currentStep === 4) {
-      // Create bucket and token for Step 4 before proceeding
-      setIsApplying(true);
-      try {
-        await createStep4Resources();
-        console.log("[Onboarding] Step 4 resources created successfully");
-        goToNextStep();
-      } catch (error) {
-        console.error("[Onboarding] Error creating Step 4 resources:", error);
-        // Don't proceed to next step if creation failed
-      } finally {
-        setIsApplying(false);
-      }
-    } else if (currentStep === 6) {
-      // Apply all settings before closing
-      setIsApplying(true);
-      try {
-        await applySettings();
-        // Mark onboarding as completed
-        await completeOnboarding();
-        console.log("[Onboarding] Completed successfully");
-        logAppEvent({
-          event: "onboarding_completed",
-          level: "info",
-          message: "Onboarding completed successfully with all settings",
-          context: "OnboardingModal.NavigationButtons.handleNext",
-        }).catch(() => {});
-        resetOnboarding(); // Reset to step 1 for next time
-        onClose();
-      } catch (error) {
-        console.error("[Onboarding] Error applying settings:", error);
-        logAppEvent({
-          event: "onboarding_complete_error",
-          level: "error",
-          message: "Error while completing onboarding",
-          context: "OnboardingModal.NavigationButtons.handleNext",
-          error,
-          data: { currentStep },
-        }).catch(() => {});
-        // Still close and mark as completed even if there's an error
-        await completeOnboarding();
-        resetOnboarding(); // Reset to step 1 for next time
-        onClose();
-      } finally {
-        setIsApplying(false);
-      }
-    } else {
-      goToNextStep();
-    }
-  }, [
-    currentStep,
-    goToNextStep,
-    onClose,
-    applySettings,
-    createStep4Resources,
-    createStep1ExternalSystemIfNeeded,
-    completeOnboarding,
-    resetOnboarding,
-  ]);
-
-  // Disabilita Next in Step4 se non è completo
-  const isNextDisabled =
-    isApplying || (currentStep === 4 && !isStep4Complete());
-
-  return (
-    <View
-      style={[
-        styles.navigationButtons,
-        keyboardVisible && styles.navigationButtonsWithKeyboard,
-      ]}
-    >
-      {currentStep > 1 && (
-        <Button
-          mode="outlined"
-          onPress={goToPreviousStep}
-          style={styles.navButton}
-          disabled={isApplying}
-        >
-          Back
-        </Button>
-      )}
-      <Button
-        mode="contained"
-        onPress={handleNext}
-        style={styles.navButton}
-        loading={isApplying}
-        disabled={isNextDisabled}
-      >
-        {currentStep === 6 ? "Finish" : "Next"}
-      </Button>
-    </View>
-  );
-});
-
-NavigationButtons.displayName = "NavigationButtons";
-
-// Step Renderer Component
-const StepRenderer = memo(({ push }: { push: UsePushNotifications }) => {
-  const { currentStep } = useOnboarding();
-
-  const currentStepComponent = useMemo(() => {
-    switch (currentStep) {
-      case 1:
-        return <Step1 />;
-      case 2:
-        return <Step2 />;
-      case 3:
-        return <Step3 />;
-      case 4:
-        return <Step4 push={push} />;
-      case 5:
-        return <Step5 />;
-      case 6:
-        return <Step6 />;
-      default:
-        return null;
-    }
-  }, [currentStep]);
-
-  return <View style={styles.stepWrapper}>{currentStepComponent}</View>;
-});
-
-StepRenderer.displayName = "StepRenderer";
-
-// Main Modal Component with Content
-const OnboardingModalV2Content: React.FC<OnboardingModalProps> = memo(
+const OnboardingModalContent: React.FC<OnboardingModalProps> = memo(
   ({ onClose, push }) => {
     const theme = useTheme();
-    const { skipOnboarding } = useSettings();
-    const { currentStep } = useOnboarding();
+    const { t } = useI18n();
     const { logAppEvent } = useAppLog();
+    const { completeOnboarding, skipOnboarding } = useSettings();
+    const { applyAdvancedOptions } = useOnboarding();
+    const {
+      state,
+      dispatch,
+      credentials,
+      reusedExisting,
+      tokenFailed,
+      provision,
+      sendTest,
+      retryAccount,
+    } = useOnboardingFlow();
+    const [savingAdvanced, setSavingAdvanced] = useState(false);
+    const [advancedFailed, setAdvancedFailed] = useState(false);
 
+    // Skipping is only ever an explicit press, and stays resumable from home.
     const handleSkip = useCallback(async () => {
-      console.log("[Onboarding] Skipped by user");
       logAppEvent({
         event: "onboarding_skipped",
         level: "info",
         message: "User skipped onboarding",
-        context: "OnboardingModal.OnboardingModalV2Content.handleSkip",
-        data: { currentStep },
+        context: "OnboardingModal.handleSkip",
+        data: { phase: state.phase },
       }).catch(() => {});
       await skipOnboarding();
       onClose();
-    }, [onClose, skipOnboarding, logAppEvent, currentStep]);
+    }, [onClose, skipOnboarding, logAppEvent, state.phase]);
+
+    const handleFinish = useCallback(async () => {
+      await completeOnboarding();
+      logAppEvent({
+        event: "onboarding_completed",
+        level: "info",
+        message: "Onboarding completed",
+        context: "OnboardingModal.handleFinish",
+      }).catch(() => {});
+      onClose();
+    }, [completeOnboarding, logAppEvent, onClose]);
+
+    const handleSaveAdvanced = useCallback(async () => {
+      setSavingAdvanced(true);
+      setAdvancedFailed(false);
+      try {
+        const serverBefore = settingsService.getApiUrl();
+        await applyAdvancedOptions();
+        if (settingsService.getApiUrl() !== serverBefore) {
+          // A different server owns a different account: ask it again before routing.
+          retryAccount();
+        } else {
+          dispatch({ type: "CLOSE_ADVANCED" });
+        }
+      } catch {
+        setAdvancedFailed(true);
+      } finally {
+        setSavingAdvanced(false);
+      }
+    }, [applyAdvancedOptions, dispatch, retryAccount]);
+
+    // Android back is never an unstated close: it is the explicit skip (or finish when done).
+    const handleBack = useCallback(() => {
+      if (state.phase === "done") return handleFinish();
+      if (state.phase === "advanced") return dispatch({ type: "CLOSE_ADVANCED" });
+      return handleSkip();
+    }, [state.phase, handleFinish, handleSkip, dispatch]);
 
     return (
-      <Modal visible onDismiss={handleSkip}>
+      // A backdrop tap does nothing; Android back is the explicit skip.
+      <Modal visible dismissable={false} dismissableBackButton onDismiss={handleBack}>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={[
-            styles.modalContent,
-            { backgroundColor: theme.colors.background },
-          ]}
+          style={[styles.modalContent, { backgroundColor: theme.colors.background }]}
         >
-          <ModalHeader onSkip={handleSkip} />
-          <ProgressIndicator />
-          <StepRenderer push={push} />
-          <NavigationButtons onClose={onClose} />
+          <View style={[styles.header, { borderBottomColor: theme.colors.outlineVariant }]}>
+            <Text variant="titleLarge">{t("onboardingV3.title")}</Text>
+            {state.phase !== "done" ? (
+              <Button mode="text" onPress={handleSkip}>
+                {t("onboardingV3.skipForNow")}
+              </Button>
+            ) : null}
+          </View>
+
+          <View style={styles.flex}>
+            {state.phase === "loading" && state.resources === "failed" ? (
+              <View style={styles.centerFill}>
+                <Text variant="bodyMedium" style={styles.loadingText}>
+                  {t("onboardingV3.loadError")}
+                </Text>
+                <Button mode="contained" icon="refresh" onPress={retryAccount}>
+                  {t("onboardingV3.retry")}
+                </Button>
+              </View>
+            ) : null}
+            {state.phase === "loading" && state.resources !== "failed" ? (
+              <View style={styles.centerFill}>
+                <ActivityIndicator />
+                <Text variant="bodyMedium" style={styles.loadingText}>
+                  {t("onboardingV3.loading")}
+                </Text>
+              </View>
+            ) : null}
+            {state.phase === "setup" ? (
+              <SetupScreen
+                push={push}
+                bucketName={state.bucketName}
+                onChangeBucketName={(name) => dispatch({ type: "SET_BUCKET_NAME", name })}
+                running={state.provisioning === "running"}
+                failed={state.provisioning === "failed"}
+                onCreate={provision}
+                onOpenAdvanced={() => dispatch({ type: "OPEN_ADVANCED" })}
+              />
+            ) : null}
+            {state.phase === "advanced" ? (
+              <AdvancedScreen
+                section={state.advancedSection}
+                onSelectSection={(section) =>
+                  dispatch({ type: "SELECT_ADVANCED_SECTION", section })
+                }
+                saving={savingAdvanced}
+                failed={advancedFailed}
+                onBack={() => dispatch({ type: "CLOSE_ADVANCED" })}
+                onSave={handleSaveAdvanced}
+              />
+            ) : null}
+            {state.phase === "done" ? (
+              <DoneScreen
+                push={push}
+                credentials={credentials}
+                reusedExisting={reusedExisting}
+                tokenFailed={tokenFailed}
+                test={state.test}
+                onSendTest={() => credentials && sendTest(credentials.bucketId)}
+                onNavigate={handleFinish}
+              />
+            ) : null}
+          </View>
+
+          {state.phase === "done" ? (
+            <View style={[styles.footer, { borderTopColor: theme.colors.outlineVariant }]}>
+              <Button
+                mode="outlined"
+                icon="tune"
+                onPress={() => dispatch({ type: "OPEN_ADVANCED" })}
+                style={styles.flex}
+              >
+                {t("onboardingV3.setup.advanced")}
+              </Button>
+              <Button mode="contained" onPress={handleFinish} style={styles.flex}>
+                {t("onboardingV3.finish")}
+              </Button>
+            </View>
+          ) : null}
         </KeyboardAvoidingView>
       </Modal>
     );
   }
 );
 
-OnboardingModalV2Content.displayName = "OnboardingModalV2Content";
+OnboardingModalContent.displayName = "OnboardingModalContent";
 
-// Wrapper with Provider and Portal
-const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, push }) => {
-  return (
-    <Portal>
-      <OnboardingProvider push={push}>
-        <OnboardingModalV2Content onClose={onClose} push={push} />
-      </OnboardingProvider>
-    </Portal>
-  );
-};
+const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, push }) => (
+  <Portal>
+    <OnboardingProvider>
+      <OnboardingModalContent onClose={onClose} push={push} />
+    </OnboardingProvider>
+  </Portal>
+);
 
 const styles = StyleSheet.create({
   modalContent: {
     margin: 20,
     borderRadius: 16,
+    overflow: "hidden",
     ...Platform.select({
-      web: {
-        maxWidth: 600,
-        maxHeight: 600,
-        alignSelf: "center",
-        width: "100%",
-      },
-      default: {
-        height: "90%",
-      },
+      web: { maxWidth: 600, maxHeight: 640, alignSelf: "center", width: "100%" },
+      default: { height: "90%" },
     }),
   },
-  modalHeader: {
+  header: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e0e0e0",
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  progressContainer: {
+  flex: { flex: 1 },
+  centerFill: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  loadingText: { textAlign: "center" },
+  footer: {
     flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 16,
-    gap: 8,
-  },
-  progressDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  stepWrapper: {
-    flex: 1,
-  },
-  navigationButtons: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    padding: 16,
-    borderTopWidth: 1,
-    borderTopColor: "#e0e0e0",
     gap: 12,
-  },
-  navigationButtonsWithKeyboard: {
-    ...Platform.select({
-      ios: {
-        paddingBottom: 16,
-      },
-      android: {
-        paddingBottom: 8,
-      },
-      default: {},
-    }),
-  },
-  navButton: {
-    flex: 1,
+    padding: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
 });
 

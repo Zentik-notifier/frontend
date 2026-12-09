@@ -2199,8 +2199,8 @@
     "description": "Condividi il tuo feedback sull'app o segnala un problema. I dettagli ci aiutano a migliorare il servizio.",
     "anonymousLabel": "Invia in modo anonimo",
     "sendingAs": "Stai inviando come",
-     "emailLabel": "Email",
-     "emailPlaceholder": "la-tua@email...",
+    "emailLabel": "Email",
+    "emailPlaceholder": "la-tua@email...",
     "placeholder": "Scrivi qui il tuo feedback (puoi incollare anche JSON o log)...",
     "submitLabel": "Invia",
     "successTitle": "Grazie per il tuo feedback",
@@ -3059,5 +3059,106 @@
       "fetch_cloudkit": "Download notifiche da iCloud…",
       "upsert_notifications": "Salvataggio notifiche in locale…"
     }
+  },
+  "onboardingV3": {
+    "title": "Configura Zentik",
+    "skipForNow": "Salta per ora",
+    "back": "Indietro",
+    "continue": "Continua",
+    "finish": "Fine",
+    "loading": "Controllo del tuo account...",
+    "loadError": "Non siamo riusciti a contattare il server per controllare il tuo account.",
+    "retry": "Riprova",
+    "setup": {
+      "title": "Dai un nome al tuo primo bucket",
+      "description": "Un bucket raccoglie le notifiche di una sorgente. Lo creeremo, aggiungeremo un token di accesso e ti invieremo una notifica di prova.",
+      "bucketNameLabel": "Nome del bucket",
+      "create": "Crea e invia una prova",
+      "creating": "Configurazione in corso...",
+      "error": "Qualcosa è andato storto durante la configurazione. Il nome del bucket è stato mantenuto, riprova.",
+      "advanced": "Opzioni avanzate",
+      "advancedHint": "URL del server, ntfy / Gotify, tema e conservazione dei dati"
+    },
+    "done": {
+      "title": "Tutto pronto",
+      "description": "Il bucket \"{{bucket}}\" è pronto con un token di accesso.",
+      "reuseDescription": "Abbiamo trovato il tuo bucket e il tuo token di accesso. Invia una notifica di prova, poi scegli come inviare le tue.",
+      "testButton": "Invia una notifica di prova",
+      "testSending": "Invio...",
+      "testSent": "Notifica di prova inviata. Dovrebbe arrivare tra un attimo.",
+      "testFailed": "Impossibile inviare la notifica di prova. Controlla la connessione e riprova.",
+      "testTitle": "Ciao da Zentik",
+      "testBody": "La tua configurazione funziona.",
+      "howToSend": "Come inviare notifiche",
+      "tokenError": "Il bucket è stato creato ma non il suo token di accesso. Puoi crearne uno da Impostazioni, Avanzate, Token di accesso."
+    },
+    "advanced": {
+      "title": "Opzioni avanzate",
+      "server": "Server",
+      "appearance": "Aspetto",
+      "retention": "Dati",
+      "save": "Salva",
+      "saveError": "Impossibile applicare queste opzioni. Controllale e riprova."
+    }
+  },
+  "pushPrimer": {
+    "title": "Resta aggiornato",
+    "description": "Zentik può avvisarti nel momento in cui succede qualcosa. Il dispositivo ti chiederà ora il permesso di mostrare le notifiche. Puoi cambiarlo in qualsiasi momento dalle impostazioni di sistema.",
+    "enable": "Attiva le notifiche",
+    "notNow": "Non ora",
+    "bannerTitle": "Le notifiche non sono attive",
+    "bannerAction": "Attiva"
+  },
+  "webInstall": {
+    "title": "Installa Zentik per ricevere le notifiche push",
+    "description": "Sul web le notifiche push funzionano solo se Zentik è installato come app.",
+    "ios": "Su iPhone o iPad: tocca il pulsante Condividi in Safari, scegli \"Aggiungi alla schermata Home\", poi apri Zentik dalla schermata Home.",
+    "android": "Su Android: apri il menu del browser (tre puntini), scegli \"Installa app\" oppure \"Aggiungi a schermata Home\", poi apri Zentik da lì.",
+    "desktop": "Su desktop: clicca l'icona di installazione nella barra degli indirizzi (oppure apri il menu del browser e scegli \"Installa Zentik\"), poi apri l'app installata.",
+    "generic": "Aggiungi Zentik alla schermata Home o installalo come app dal menu del browser, poi riaprilo."
+  },
+  "deviceRegistration": {
+    "errorTitle": "Registrazione del dispositivo non riuscita",
+    "errorBody": "Non è stato possibile registrare questo dispositivo per le notifiche push.",
+    "retry": "Riprova",
+    "dismiss": "Chiudi"
+  },
+  "firstNotification": {
+    "title": "Invia la tua prima notifica",
+    "description": "Esegui questo comando da un terminale o da uno script. Usa il tuo token di accesso e il tuo bucket.",
+    "curlLabel": "cURL",
+    "copy": "Copia",
+    "copied": "Copiato!",
+    "magicTitle": "Magic code (senza token)",
+    "magicHint": "Chiunque abbia questo codice può inviare al bucket. Tienilo privato.",
+    "noCredentials": "Crea un bucket e un token di accesso per ottenere un comando pronto all'uso.",
+    "resume": "Riprendi la configurazione",
+    "moreIntegrations": "Altri modi per inviare"
+  },
+  "integrations": {
+    "title": "Integrazioni",
+    "description": "Invia notifiche da script, Home Assistant, webhook e altro",
+    "yourCommand": "Il tuo comando",
+    "docs": "Documentazione",
+    "curl": {
+      "title": "cURL / HTTP",
+      "description": "Invia un messaggio JSON con il tuo token di accesso"
+    },
+    "homeassistant": {
+      "title": "Home Assistant",
+      "description": "Invia notifiche dalle tue automazioni"
+    },
+    "webhooks": {
+      "title": "Webhook",
+      "description": "Ricevi eventi da altri servizi tramite un URL webhook"
+    },
+    "externalSystems": {
+      "title": "ntfy / Gotify",
+      "description": "Inoltra un bucket a un server ntfy o Gotify"
+    }
+  },
+  "settingsAdvanced": {
+    "title": "Avanzate",
+    "description": "Token di accesso, dispositivi e permessi push"
   }
 }

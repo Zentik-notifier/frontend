@@ -3059,5 +3059,106 @@
     "title": "Page Not Found",
     "description": "The page you're looking for doesn't exist or has been moved.",
     "goHome": "Go to Home"
+  },
+  "onboardingV3": {
+    "title": "Set up Zentik",
+    "skipForNow": "Skip for now",
+    "back": "Back",
+    "continue": "Continue",
+    "finish": "Finish",
+    "loading": "Checking your account...",
+    "loadError": "We could not reach the server to check your account.",
+    "retry": "Try again",
+    "setup": {
+      "title": "Name your first bucket",
+      "description": "A bucket collects the notifications of one source. We will create it, add an access token and send you a test notification.",
+      "bucketNameLabel": "Bucket name",
+      "create": "Create and send a test",
+      "creating": "Setting things up...",
+      "error": "Something went wrong while setting things up. Your bucket name is kept, try again.",
+      "advanced": "Advanced options",
+      "advancedHint": "Server URL, ntfy / Gotify, theme and data retention"
+    },
+    "done": {
+      "title": "You are all set",
+      "description": "Bucket \"{{bucket}}\" is ready with an access token.",
+      "reuseDescription": "We found your existing bucket and access token. Send a test notification, then pick how you want to send your own.",
+      "testButton": "Send a test notification",
+      "testSending": "Sending...",
+      "testSent": "Test notification sent. It should arrive in a moment.",
+      "testFailed": "Could not send the test notification. Check your connection and try again.",
+      "testTitle": "Hello from Zentik",
+      "testBody": "Your setup works.",
+      "howToSend": "How to send notifications",
+      "tokenError": "The bucket was created but its access token could not be. You can create one from Settings, Advanced, Access tokens."
+    },
+    "advanced": {
+      "title": "Advanced options",
+      "server": "Server",
+      "appearance": "Appearance",
+      "retention": "Data",
+      "save": "Save",
+      "saveError": "Could not apply these options. Check them and try again."
+    }
+  },
+  "pushPrimer": {
+    "title": "Stay in the loop",
+    "description": "Zentik can alert you the moment something happens. Your device will ask for permission to show notifications next. You can change this at any time in the system settings.",
+    "enable": "Enable notifications",
+    "notNow": "Not now",
+    "bannerTitle": "Notifications are not enabled",
+    "bannerAction": "Enable"
+  },
+  "webInstall": {
+    "title": "Install Zentik to get push notifications",
+    "description": "On the web, push notifications only work when Zentik is installed as an app.",
+    "ios": "On iPhone or iPad: tap the Share button in Safari, choose \"Add to Home Screen\", then open Zentik from your home screen.",
+    "android": "On Android: open the browser menu (three dots), choose \"Install app\" or \"Add to Home screen\", then open Zentik from there.",
+    "desktop": "On desktop: click the install icon in the address bar (or open the browser menu and choose \"Install Zentik\"), then open the installed app.",
+    "generic": "Add Zentik to your home screen or install it as an app from your browser menu, then reopen it."
+  },
+  "deviceRegistration": {
+    "errorTitle": "Device registration failed",
+    "errorBody": "This device could not be registered for push notifications.",
+    "retry": "Retry",
+    "dismiss": "Dismiss"
+  },
+  "firstNotification": {
+    "title": "Send your first notification",
+    "description": "Run this from any terminal or script. It uses your access token and bucket.",
+    "curlLabel": "cURL",
+    "copy": "Copy",
+    "copied": "Copied!",
+    "magicTitle": "Magic code (no token needed)",
+    "magicHint": "Anyone with this code can post to the bucket. Keep it private.",
+    "noCredentials": "Create a bucket and an access token to get a ready-to-use command.",
+    "resume": "Resume setup",
+    "moreIntegrations": "More ways to send"
+  },
+  "integrations": {
+    "title": "Integrations",
+    "description": "Send notifications from scripts, Home Assistant, webhooks and more",
+    "yourCommand": "Your command",
+    "docs": "Documentation",
+    "curl": {
+      "title": "cURL / HTTP",
+      "description": "POST a JSON message with your access token"
+    },
+    "homeassistant": {
+      "title": "Home Assistant",
+      "description": "Send notifications from your automations"
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "description": "Receive events from other services at a webhook URL"
+    },
+    "externalSystems": {
+      "title": "ntfy / Gotify",
+      "description": "Forward a bucket to an ntfy or Gotify server"
+    }
+  },
+  "settingsAdvanced": {
+    "title": "Advanced",
+    "description": "Access tokens, devices and push permissions"
   }
 }

@@ -9,6 +9,7 @@ import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { settingsRepository } from './settings-repository';
 import AsyncStorage from '@/utils/async-storage-wrapper';
+import { markCompleted, markSkipped, normalizeOnboarding } from '@/utils/onboarding/onboardingStatus';
 
 const CURRENT_TERMS_VERSION = '1.0.0';
 
@@ -115,6 +116,12 @@ export interface UserSettings {
   galleryVisualization: GalleryVisualization;
   onboarding: {
     hasCompletedOnboarding: boolean;
+    /** ISO timestamp of an explicit "Skip for now"; cleared when the flow is finished. */
+    skippedAt?: string | null;
+    /** ISO timestamp of finishing the flow. */
+    completedAt?: string | null;
+    /** Answer to the in-app push explainer shown before the OS permission prompt. */
+    pushPrimer?: 'accepted' | 'deferred' | null;
   };
   termsAcceptance: {
     termsEnabled: boolean;
@@ -213,6 +220,9 @@ const DEFAULT_SETTINGS: UserSettings = {
   },
   onboarding: {
     hasCompletedOnboarding: false,
+    skippedAt: null,
+    completedAt: null,
+    pushPrimer: null,
   },
   termsAcceptance: {
     termsEnabled: false,
@@ -746,15 +756,24 @@ class SettingsService {
   }
 
   public async completeOnboarding(): Promise<void> {
-    await this.updateOnboardingSettings({
-      hasCompletedOnboarding: true,
-    });
+    await this.updateOnboardingSettings(
+      markCompleted(normalizeOnboarding(this.settingsSubject.value.onboarding), new Date())
+    );
   }
 
+  /** Explicit skip: stops the auto-open, stays resumable from the home screen. */
   public async skipOnboarding(): Promise<void> {
-    await this.updateOnboardingSettings({
-      hasCompletedOnboarding: true,
-    });
+    await this.updateOnboardingSettings(
+      markSkipped(normalizeOnboarding(this.settingsSubject.value.onboarding), new Date())
+    );
+  }
+
+  public async setPushPrimerChoice(choice: 'accepted' | 'deferred'): Promise<void> {
+    await this.updateOnboardingSettings({ pushPrimer: choice });
+  }
+
+  public getPushPrimerChoice(): 'accepted' | 'deferred' | null {
+    return normalizeOnboarding(this.settingsSubject.value.onboarding).pushPrimer ?? null;
   }
 
   public async updateTermsAcceptanceSettings(updates: Partial<UserSettings['termsAcceptance']>): Promise<void> {

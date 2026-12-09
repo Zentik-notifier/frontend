@@ -43,6 +43,8 @@ import NotificationItem from "./NotificationItem";
 import NotificationFilters from "./NotificationFilters";
 import { useBadgeSync } from "@/hooks/useBadgeSync";
 import IosBridgeService from "@/services/ios-bridge";
+import { useServerConfirmedEmpty } from "@/hooks/useServerConfirmedEmpty";
+import FirstNotificationEmptyState from "./Integrations/FirstNotificationEmptyState";
 
 interface NotificationsListProps {
   bucketId?: string;
@@ -477,12 +479,19 @@ export default function NotificationsList({
     fetchNextPage();
   }, [isFetchingNextPage, isLoading, hasNextPage, fetchNextPage]);
 
+  // Only the server can say the account has never received anything; until it
+  // answers we show loading, never the first-run guide.
+  const serverEmpty = useServerConfirmedEmpty(
+    !bucketId && !isLoading && !error && notifications.length === 0
+  );
+  const isFirstRun = serverEmpty === "empty";
+
   const renderEmptyState = () => (
     <Surface
       style={[styles.emptyState, { backgroundColor: theme.colors.background }]}
       elevation={0}
     >
-      {isLoading || (isFetching && notifications.length === 0) ? (
+      {isLoading || serverEmpty === "pending" || (isFetching && notifications.length === 0) ? (
         <>
           <ActivityIndicator size="large" color={theme.colors.primary} />
           <Text
@@ -514,6 +523,8 @@ export default function NotificationsList({
             {error.message}
           </Text>
         </>
+      ) : isFirstRun ? (
+        <FirstNotificationEmptyState />
       ) : (
         <>
           <Text
