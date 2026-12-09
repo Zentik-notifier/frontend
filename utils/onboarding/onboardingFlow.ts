@@ -3,7 +3,6 @@
  * machine. Pure — React and the network live in the components.
  */
 
-export const DEFAULT_BUCKET_NAME = "Default";
 export const BUCKET_SCOPE_PREFIX = "message-bucket-creation:";
 
 export interface PlanBucket {
@@ -39,8 +38,9 @@ export interface ProvisioningPlan {
   needsInput: boolean;
 }
 
-export function cleanBucketName(name: string): string {
-  return name.trim() || DEFAULT_BUCKET_NAME;
+/** `fallback` is the localized default bucket name. */
+export function cleanBucketName(name: string, fallback: string): string {
+  return name.trim() || fallback;
 }
 
 export function isReusableBucket(bucket: PlanBucket): boolean {
@@ -68,11 +68,13 @@ export function planProvisioning(input: {
   buckets: PlanBucket[];
   tokens: PlanToken[];
   bucketName: string;
+  /** Localized default bucket name, used when the typed one is blank. */
+  fallbackName: string;
 }): ProvisioningPlan {
   const bucket = input.buckets.find(isReusableBucket);
   if (!bucket) {
     return {
-      bucket: { kind: "create", name: cleanBucketName(input.bucketName) },
+      bucket: { kind: "create", name: cleanBucketName(input.bucketName, input.fallbackName) },
       token: { kind: "create" },
       needsInput: true,
     };
@@ -87,6 +89,66 @@ export function planProvisioning(input: {
 }
 
 // ---------------------------------------------------------------------------
+// Network-answered account resources
+// ---------------------------------------------------------------------------
+
+/**
+ * What the SERVER said the account owns. A cache-first read cannot stand in
+ * for it: on a fresh install the cache is empty while the backend has already
+ * made a default bucket and token, so "empty" must never be inferred before
+ * the network has answered.
+ */
+export type NetworkResources =
+  | { status: "pending" }
+  | { status: "failed" }
+  | { status: "answered"; buckets: PlanBucket[]; tokens: PlanToken[] };
+
+export type NetworkEvent =
+  | { type: "FETCH_START" }
+  | { type: "FETCH_OK"; buckets: PlanBucket[]; tokens: PlanToken[] }
+  | { type: "FETCH_FAIL" };
+
+export const initialNetworkResources: NetworkResources = { status: "pending" };
+
+export function networkReducer(
+  state: NetworkResources,
+  event: NetworkEvent
+): NetworkResources {
+  switch (event.type) {
+    case "FETCH_START":
+      return { status: "pending" };
+    case "FETCH_OK":
+      return { status: "answered", buckets: event.buckets, tokens: event.tokens };
+    case "FETCH_FAIL":
+      // A refresh that fails keeps an earlier answer; only a first failure is "failed".
+      return state.status === "answered" ? state : { status: "failed" };
+  }
+}
+
+/** The flow event the account resources justify, or null while unanswered. */
+export function selectRoutingEvent(
+  net: NetworkResources,
+  fallbackName: string
+): FlowEvent | null {
+  switch (net.status) {
+    case "pending":
+      return null;
+    case "failed":
+      return { type: "RESOURCES_FAILED" };
+    case "answered":
+      return {
+        type: "RESOURCES_ANSWERED",
+        needsInput: planProvisioning({
+          buckets: net.buckets,
+          tokens: net.tokens,
+          bucketName: "",
+          fallbackName,
+        }).needsInput,
+      };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Screen state machine
 // ---------------------------------------------------------------------------
 
@@ -97,6 +159,8 @@ export type TestStatus = "idle" | "sending" | "sent" | "failed";
 
 export interface FlowState {
   phase: FlowPhase;
+  /** Loading phase only: the account fetch is in flight or failed (retry). */
+  resources: "pending" | "failed" | "answered";
   /** Where the Advanced screen returns to. */
   returnPhase: Exclude<FlowPhase, "advanced" | "loading">;
   advancedSection: AdvancedSection;
@@ -106,7 +170,10 @@ export interface FlowState {
 }
 
 export type FlowEvent =
-  | { type: "RESOURCES_RESOLVED"; needsInput: boolean }
+  | { type: "RESOURCES_ANSWERED"; needsInput: boolean }
+  | { type: "RESOURCES_FAILED" }
+  /** The account may have changed (new server): ask again before routing. */
+  | { type: "RESOURCES_RELOAD" }
   | { type: "SET_BUCKET_NAME"; name: string }
   | { type: "OPEN_ADVANCED"; section?: AdvancedSection }
   | { type: "SELECT_ADVANCED_SECTION"; section: AdvancedSection }
@@ -117,21 +184,39 @@ export type FlowEvent =
   | { type: "TEST_START" }
   | { type: "TEST_RESULT"; ok: boolean };
 
-export const initialFlowState: FlowState = {
-  phase: "loading",
-  returnPhase: "setup",
-  advancedSection: "server",
-  bucketName: DEFAULT_BUCKET_NAME,
-  provisioning: "idle",
-  test: "idle",
-};
+export function createInitialFlowState(defaultBucketName: string): FlowState {
+  return {
+    phase: "loading",
+    resources: "pending",
+    returnPhase: "setup",
+    advancedSection: "server",
+    bucketName: defaultBucketName,
+    provisioning: "idle",
+    test: "idle",
+  };
+}
 
 export function flowReducer(state: FlowState, event: FlowEvent): FlowState {
   switch (event.type) {
-    case "RESOURCES_RESOLVED":
-      // Only the first answer routes; later refetches must not yank the user around.
-      if (state.phase !== "loading") return state;
-      return { ...state, phase: event.needsInput ? "setup" : "done" };
+    case "RESOURCES_ANSWERED": {
+      const target = event.needsInput ? "setup" : "done";
+      if (state.phase === "loading") {
+        return { ...state, phase: target, returnPhase: target, resources: "answered" };
+      }
+      // Answers that arrive after a route was chosen: a naming screen the
+      // server just proved unnecessary gives way, unless Create already ran.
+      if (event.needsInput || state.provisioning !== "idle") return state;
+      if (state.phase === "setup") return { ...state, phase: "done" };
+      if (state.phase === "advanced" && state.returnPhase === "setup") {
+        return { ...state, returnPhase: "done" };
+      }
+      return state;
+    }
+    case "RESOURCES_FAILED":
+      return state.phase === "loading" ? { ...state, resources: "failed" } : state;
+    case "RESOURCES_RELOAD":
+      if (state.provisioning === "running") return state;
+      return { ...state, phase: "loading", resources: "pending", provisioning: "idle", test: "idle" };
     case "SET_BUCKET_NAME":
       return { ...state, bucketName: event.name };
     case "OPEN_ADVANCED":

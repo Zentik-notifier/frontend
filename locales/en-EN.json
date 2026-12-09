@@ -3067,6 +3067,8 @@
     "continue": "Continue",
     "finish": "Finish",
     "loading": "Checking your account...",
+    "loadError": "We could not reach the server to check your account.",
+    "retry": "Try again",
     "setup": {
       "title": "Name your first bucket",
       "description": "A bucket collects the notifications of one source. We will create it, add an access token and send you a test notification.",

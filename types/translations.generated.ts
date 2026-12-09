@@ -3070,6 +3070,8 @@ export interface Translation {
     continue: string;
     finish: string;
     loading: string;
+    loadError: string;
+    retry: string;
     setup: {
       title: string;
       description: string;

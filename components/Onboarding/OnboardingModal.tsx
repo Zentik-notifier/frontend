@@ -2,6 +2,7 @@ import { useAppLog } from "@/hooks/useAppLog";
 import { useI18n } from "@/hooks/useI18n";
 import { UsePushNotifications } from "@/hooks/usePushNotifications";
 import { useSettings } from "@/hooks/useSettings";
+import { settingsService } from "@/services/settings-service";
 import React, { memo, useCallback, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 import { Button, Modal, Portal, Text, useTheme } from "react-native-paper";
@@ -23,8 +24,16 @@ const OnboardingModalContent: React.FC<OnboardingModalProps> = memo(
     const { logAppEvent } = useAppLog();
     const { completeOnboarding, skipOnboarding } = useSettings();
     const { applyAdvancedOptions } = useOnboarding();
-    const { state, dispatch, credentials, reusedExisting, tokenFailed, provision, sendTest } =
-      useOnboardingFlow();
+    const {
+      state,
+      dispatch,
+      credentials,
+      reusedExisting,
+      tokenFailed,
+      provision,
+      sendTest,
+      retryAccount,
+    } = useOnboardingFlow();
     const [savingAdvanced, setSavingAdvanced] = useState(false);
     const [advancedFailed, setAdvancedFailed] = useState(false);
 
@@ -56,18 +65,31 @@ const OnboardingModalContent: React.FC<OnboardingModalProps> = memo(
       setSavingAdvanced(true);
       setAdvancedFailed(false);
       try {
+        const serverBefore = settingsService.getApiUrl();
         await applyAdvancedOptions();
-        dispatch({ type: "CLOSE_ADVANCED" });
+        if (settingsService.getApiUrl() !== serverBefore) {
+          // A different server owns a different account: ask it again before routing.
+          retryAccount();
+        } else {
+          dispatch({ type: "CLOSE_ADVANCED" });
+        }
       } catch {
         setAdvancedFailed(true);
       } finally {
         setSavingAdvanced(false);
       }
-    }, [applyAdvancedOptions, dispatch]);
+    }, [applyAdvancedOptions, dispatch, retryAccount]);
+
+    // Android back is never an unstated close: it is the explicit skip (or finish when done).
+    const handleBack = useCallback(() => {
+      if (state.phase === "done") return handleFinish();
+      if (state.phase === "advanced") return dispatch({ type: "CLOSE_ADVANCED" });
+      return handleSkip();
+    }, [state.phase, handleFinish, handleSkip, dispatch]);
 
     return (
-      // A backdrop tap does nothing; Android back just closes without skipping.
-      <Modal visible dismissable={false} dismissableBackButton onDismiss={onClose}>
+      // A backdrop tap does nothing; Android back is the explicit skip.
+      <Modal visible dismissable={false} dismissableBackButton onDismiss={handleBack}>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={[styles.modalContent, { backgroundColor: theme.colors.background }]}
@@ -82,7 +104,17 @@ const OnboardingModalContent: React.FC<OnboardingModalProps> = memo(
           </View>
 
           <View style={styles.flex}>
-            {state.phase === "loading" ? (
+            {state.phase === "loading" && state.resources === "failed" ? (
+              <View style={styles.centerFill}>
+                <Text variant="bodyMedium" style={styles.loadingText}>
+                  {t("onboardingV3.loadError")}
+                </Text>
+                <Button mode="contained" icon="refresh" onPress={retryAccount}>
+                  {t("onboardingV3.retry")}
+                </Button>
+              </View>
+            ) : null}
+            {state.phase === "loading" && state.resources !== "failed" ? (
               <View style={styles.centerFill}>
                 <ActivityIndicator />
                 <Text variant="bodyMedium" style={styles.loadingText}>

@@ -3067,6 +3067,8 @@
     "continue": "Continua",
     "finish": "Fine",
     "loading": "Controllo del tuo account...",
+    "loadError": "Non siamo riusciti a contattare il server per controllare il tuo account.",
+    "retry": "Riprova",
     "setup": {
       "title": "Dai un nome al tuo primo bucket",
       "description": "Un bucket raccoglie le notifiche di una sorgente. Lo creeremo, aggiungeremo un token di accesso e ti invieremo una notifica di prova.",

@@ -4,20 +4,20 @@ import {
   useCreateAccessTokenForBucketMutation,
   useCreateMessageMutation,
 } from "@/generated/gql-operations-generated";
-import { useCreateBucket } from "@/hooks/notifications/useBucketMutations";
+import { useCreateBucket, useUpdateBucket } from "@/hooks/notifications/useBucketMutations";
 import { useAppLog } from "@/hooks/useAppLog";
 import { useI18n } from "@/hooks/useI18n";
 import { useSendCredentials } from "@/hooks/useSendCredentials";
 import {
-  cleanBucketName,
+  createInitialFlowState,
   flowReducer,
-  initialFlowState,
+  selectRoutingEvent,
 } from "@/utils/onboarding/onboardingFlow";
+import { runProvision, type ProvisionMemo } from "@/utils/onboarding/provision";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useOnboarding } from "./OnboardingContext";
 
 const DEFAULT_BUCKET_COLOR = "#2196F3";
-const TOKEN_NAME = "Onboarding";
 
 export interface FlowCredentials {
   bucketId: string;
@@ -34,9 +34,12 @@ export function useOnboardingFlow() {
   const { t } = useI18n();
   const { logAppEvent } = useAppLog();
   const { step1CreatedExternalSystemId } = useOnboarding();
-  const [state, dispatch] = useReducer(flowReducer, initialFlowState);
+  const defaultBucketName = t("onboardingV2.step4.defaultBucketName");
+  const tokenName = t("onboardingV2.step4.defaultTokenName");
+  const [state, dispatch] = useReducer(flowReducer, defaultBucketName, createInitialFlowState);
   const creds = useSendCredentials(state.bucketName);
   const { createBucket } = useCreateBucket();
+  const { updateBucket } = useUpdateBucket();
   const [createAccessTokenForBucket] = useCreateAccessTokenForBucketMutation();
   const [createMessage] = useCreateMessageMutation({
     refetchQueries: [GetNotificationsDocument],
@@ -45,8 +48,7 @@ export function useOnboardingFlow() {
   const [created, setCreated] = useState<FlowCredentials | null>(null);
   const [tokenFailed, setTokenFailed] = useState(false);
   const [createdBucket, setCreatedBucket] = useState(false);
-  // Survives a failed attempt so a retry never creates a second bucket.
-  const createdBucketRef = useRef<{ id: string; name: string } | null>(null);
+  const memoRef = useRef<ProvisionMemo>({ bucket: null });
   const silentTokenStarted = useRef(false);
 
   const reused: FlowCredentials | null = creds.bucket
@@ -58,7 +60,7 @@ export function useOnboardingFlow() {
     async (bucketId: string): Promise<string | null> => {
       try {
         const res = await createAccessTokenForBucket({
-          variables: { bucketId, name: TOKEN_NAME },
+          variables: { bucketId, name: tokenName },
         });
         setTokenFailed(false);
         return res.data?.createAccessTokenForBucket.token ?? null;
@@ -75,7 +77,7 @@ export function useOnboardingFlow() {
         return null;
       }
     },
-    [createAccessTokenForBucket, logAppEvent]
+    [createAccessTokenForBucket, logAppEvent, tokenName]
   );
 
   const sendTest = useCallback(
@@ -111,46 +113,49 @@ export function useOnboardingFlow() {
     [createMessage, t, logAppEvent]
   );
 
-  /** Naming screen submit: create what is missing, then send the test. */
+  /** Naming screen submit: re-read the account, create only what is still missing, send the test. */
   const provision = useCallback(async () => {
     dispatch({ type: "PROVISION_START" });
     try {
-      let bucket = createdBucketRef.current;
-      if (!bucket && creds.plan.bucket.kind === "create") {
-        const made = await createBucket({
-          name: cleanBucketName(state.bucketName),
-          color: DEFAULT_BUCKET_COLOR,
-          generateMagicCode: false,
-          isProtected: false,
-          isPublic: false,
-          ...(step1CreatedExternalSystemId && {
-            externalNotifySystemId: step1CreatedExternalSystemId,
-          }),
-        });
-        if (!made?.id) throw new Error("Bucket creation returned no id");
-        bucket = { id: made.id, name: made.name ?? cleanBucketName(state.bucketName) };
-        createdBucketRef.current = bucket;
-        setCreatedBucket(true);
-      } else if (!bucket && creds.plan.bucket.kind === "reuse") {
-        bucket = { id: creds.plan.bucket.bucket.id, name: creds.plan.bucket.bucket.name };
-      }
-      if (!bucket) throw new Error("No bucket to provision");
-
-      const token =
-        creds.plan.token.kind === "reuse" && creds.plan.bucket.kind === "reuse"
-          ? creds.plan.token.token.token
-          : await mintToken(bucket.id);
-
-      setCreated({ bucketId: bucket.id, bucketName: bucket.name, token });
+      const result = await runProvision(
+        {
+          fetchResources: () => creds.refresh({ silent: true }),
+          createBucket: async (name) => {
+            const made = await createBucket({
+              name,
+              color: DEFAULT_BUCKET_COLOR,
+              generateMagicCode: false,
+              isProtected: false,
+              isPublic: false,
+              ...(step1CreatedExternalSystemId && {
+                externalNotifySystemId: step1CreatedExternalSystemId,
+              }),
+            });
+            if (!made?.id) throw new Error("Bucket creation returned no id");
+            return { id: made.id, name: made.name ?? name };
+          },
+          mintToken,
+          linkExternalSystem: async (bucketId) => {
+            if (!step1CreatedExternalSystemId) return;
+            await updateBucket({
+              bucketId,
+              data: { externalNotifySystemId: step1CreatedExternalSystemId },
+            });
+          },
+        },
+        { bucketName: state.bucketName, fallbackName: defaultBucketName, memo: memoRef.current }
+      );
+      if (result.createdBucket) setCreatedBucket(true);
+      setCreated({ bucketId: result.bucket.id, bucketName: result.bucket.name, token: result.token });
       dispatch({ type: "PROVISION_SUCCESS" });
       logAppEvent({
         event: "onboarding_provisioned",
         level: "info",
         message: "Onboarding bucket and access token ready",
         context: "useOnboardingFlow.provision",
-        data: { createdBucket: creds.plan.bucket.kind === "create", hasToken: !!token },
+        data: { createdBucket: result.createdBucket, hasToken: !!result.token },
       }).catch(() => {});
-      await sendTest(bucket.id);
+      await sendTest(result.bucket.id);
     } catch (error) {
       console.error("[Onboarding] Provisioning failed:", error);
       logAppEvent({
@@ -162,14 +167,34 @@ export function useOnboardingFlow() {
       }).catch(() => {});
       dispatch({ type: "PROVISION_FAILURE" });
     }
-  }, [creds.plan, createBucket, state.bucketName, step1CreatedExternalSystemId, mintToken, sendTest, logAppEvent]);
+  }, [
+    creds,
+    createBucket,
+    updateBucket,
+    state.bucketName,
+    defaultBucketName,
+    step1CreatedExternalSystemId,
+    mintToken,
+    sendTest,
+    logAppEvent,
+  ]);
 
-  // First answer from the account queries routes the flow.
+  // Only a server answer (or failure) routes the flow; a cold cache never does.
   useEffect(() => {
-    if (state.phase === "loading" && creds.settled) {
-      dispatch({ type: "RESOURCES_RESOLVED", needsInput: creds.plan.needsInput });
-    }
-  }, [state.phase, creds.settled, creds.plan.needsInput]);
+    const event = selectRoutingEvent(creds.net, defaultBucketName);
+    if (event) dispatch(event);
+  }, [creds.net, defaultBucketName]);
+
+  /** The server may have changed: forget what was created and ask the new one. */
+  const reloadAccount = useCallback(() => {
+    memoRef.current = { bucket: null };
+    silentTokenStarted.current = false;
+    setCreated(null);
+    setCreatedBucket(false);
+    setTokenFailed(false);
+    dispatch({ type: "RESOURCES_RELOAD" });
+    creds.refresh().catch(() => {});
+  }, [creds]);
 
   // A bucket without a token needs no typing: mint the token once, silently.
   useEffect(() => {
@@ -195,6 +220,7 @@ export function useOnboardingFlow() {
     /** True when the account already had its bucket before this run. */
     reusedExisting: !createdBucket,
     tokenFailed,
+    retryAccount: reloadAccount,
     provision,
     sendTest,
   };

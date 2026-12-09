@@ -1,79 +1,124 @@
-import { useGetUserAccessTokensQuery } from "@/generated/gql-operations-generated";
-import { useNotificationsState } from "@/hooks/notifications/useNotificationQueries";
+import { useApolloClient } from "@apollo/client";
+import {
+  GetBucketsDocument,
+  GetBucketsQuery,
+  GetUserAccessTokensDocument,
+  GetUserAccessTokensQuery,
+} from "@/generated/gql-operations-generated";
+import { useI18n } from "@/hooks/useI18n";
 import { settingsService } from "@/services/settings-service";
 import {
+  initialNetworkResources,
+  networkReducer,
   planProvisioning,
   type PlanBucket,
   type PlanToken,
   type ProvisioningPlan,
 } from "@/utils/onboarding/onboardingFlow";
 import type { SetupResources } from "@/utils/onboarding/onboardingStatus";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+
+export interface AccountResources {
+  buckets: PlanBucket[];
+  tokens: PlanToken[];
+}
+
+function toPlanBuckets(data: GetBucketsQuery): PlanBucket[] {
+  return data.buckets.map((b) => ({
+    id: b.id,
+    name: b.name,
+    isProtected: b.isProtected,
+    userPermissions: b.userPermissions ?? null,
+    magicCode: b.userBucket?.magicCode ?? null,
+  }));
+}
+
+function toPlanTokens(data: GetUserAccessTokensQuery): PlanToken[] {
+  return data.getUserAccessTokens.map((t) => ({
+    id: t.id,
+    name: t.name,
+    token: t.token,
+    isExpired: t.isExpired,
+    scopes: t.scopes,
+  }));
+}
 
 /**
- * What the account already owns that is needed to send a first notification:
- * a writable bucket, a stored access token for it, and a magic code if one
+ * What the account owns that is needed to send a first notification: a
+ * writable bucket, a stored access token for it, and a magic code if one
  * exists. Shared by onboarding, the home empty state and the Resume button.
+ *
+ * Everything here is answered by the NETWORK (network-only queries run by
+ * this hook's own state machine): a cold cache is "not answered yet", never
+ * "the account has nothing".
  */
 export function useSendCredentials(bucketName = "") {
-  const { data: appState, isSuccess: bucketsLoaded } = useNotificationsState();
-  const {
-    data: tokenData,
-    error: tokenError,
-    loading: tokensLoading,
-  } = useGetUserAccessTokensQuery({ fetchPolicy: "cache-and-network" });
+  const client = useApolloClient();
+  const { t } = useI18n();
+  const fallbackName = t("onboardingV2.step4.defaultBucketName");
+  const [net, dispatch] = useReducer(networkReducer, initialNetworkResources);
+  const requestId = useRef(0);
 
-  const buckets: PlanBucket[] = useMemo(
-    () =>
-      (appState?.buckets ?? []).map((b) => ({
-        id: b.id,
-        name: b.name,
-        isOrphan: b.isOrphan,
-        isProtected: b.isProtected,
-        userPermissions: b.userPermissions ?? null,
-        magicCode: b.magicCode ?? b.userBucket?.magicCode ?? null,
-      })),
-    [appState?.buckets]
+  /** Reads buckets and tokens from the server. Resolves with the fresh answer, rejects on failure. */
+  const refresh = useCallback(
+    async (options?: { silent?: boolean }): Promise<AccountResources> => {
+      const id = ++requestId.current;
+      if (!options?.silent) dispatch({ type: "FETCH_START" });
+      try {
+        const [buckets, tokens] = await Promise.all([
+          client.query<GetBucketsQuery>({ query: GetBucketsDocument, fetchPolicy: "network-only" }),
+          client.query<GetUserAccessTokensQuery>({
+            query: GetUserAccessTokensDocument,
+            fetchPolicy: "network-only",
+          }),
+        ]);
+        if (!buckets.data || !tokens.data) throw new Error("Account query returned no data");
+        const resources = {
+          buckets: toPlanBuckets(buckets.data),
+          tokens: toPlanTokens(tokens.data),
+        };
+        if (id === requestId.current) dispatch({ type: "FETCH_OK", ...resources });
+        return resources;
+      } catch (error) {
+        console.warn("[useSendCredentials] Account resources fetch failed:", error);
+        if (id === requestId.current) dispatch({ type: "FETCH_FAIL" });
+        throw error;
+      }
+    },
+    [client]
   );
 
-  const tokens: PlanToken[] = useMemo(
-    () =>
-      (tokenData?.getUserAccessTokens ?? []).map((t) => ({
-        id: t.id,
-        name: t.name,
-        token: t.token,
-        isExpired: t.isExpired,
-        scopes: t.scopes,
-      })),
-    [tokenData?.getUserAccessTokens]
-  );
+  useEffect(() => {
+    refresh().catch(() => {});
+  }, [refresh]);
 
-  // A failed token query is not "no tokens": it never settles `loaded`.
-  const tokensAnswered = tokenData !== undefined;
-  const loaded = bucketsLoaded && tokensAnswered;
-  // Provisioning may proceed on a token error: creating one is harmless.
-  const settled = bucketsLoaded && (tokensAnswered || (!!tokenError && !tokensLoading));
+  const answered = net.status === "answered";
 
   const plan: ProvisioningPlan = useMemo(
-    () => planProvisioning({ buckets, tokens, bucketName }),
-    [buckets, tokens, bucketName]
+    () =>
+      planProvisioning({
+        buckets: net.status === "answered" ? net.buckets : [],
+        tokens: net.status === "answered" ? net.tokens : [],
+        bucketName,
+        fallbackName,
+      }),
+    [net, bucketName, fallbackName]
   );
 
-  const bucket = plan.bucket.kind === "reuse" ? plan.bucket.bucket : null;
-  const token = plan.token.kind === "reuse" ? plan.token.token.token : null;
+  const bucket = answered && plan.bucket.kind === "reuse" ? plan.bucket.bucket : null;
+  const token = answered && plan.token.kind === "reuse" ? plan.token.token.token : null;
 
   const resources: SetupResources = useMemo(
-    () => ({
-      loaded,
-      hasBucket: bucket !== null,
-      hasToken: token !== null,
-    }),
-    [loaded, bucket, token]
+    () => ({ loaded: answered, hasBucket: bucket !== null, hasToken: token !== null }),
+    [answered, bucket, token]
   );
 
   return {
-    loaded,
-    settled,
+    /** The server answered; `plan`, `bucket` and `token` are only meaningful then. */
+    loaded: answered,
+    failed: net.status === "failed",
+    net,
+    refresh,
     plan,
     bucket,
     token,

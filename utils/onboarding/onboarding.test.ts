@@ -9,11 +9,13 @@ import {
   shouldOfferResume,
 } from "./onboardingStatus";
 import {
-  DEFAULT_BUCKET_NAME,
   FlowState,
+  createInitialFlowState,
   flowReducer,
-  initialFlowState,
+  initialNetworkResources,
+  networkReducer,
   planProvisioning,
+  selectRoutingEvent,
   type PlanBucket,
   type PlanToken,
 } from "./onboardingFlow";
@@ -22,8 +24,11 @@ import {
   buildTokenCurl,
   messageEndpoint,
 } from "./curlBuilder";
+import { runProvision, type ProvisionDeps, type ProvisionMemo } from "./provision";
 import { decidePushPrimer, detectWebInstallGuide } from "./pushPrimer";
 
+const FALLBACK = "My First Bucket";
+const initialFlowState = createInitialFlowState(FALLBACK);
 const none = { loaded: true, hasBucket: false, hasToken: false };
 const all = { loaded: true, hasBucket: true, hasToken: true };
 const now = new Date("2026-12-09T10:00:00.000Z");
@@ -92,21 +97,21 @@ const token = (over: Partial<PlanToken> = {}): PlanToken => ({
 
 describe("provisioning plan", () => {
   it("creates both and asks for a name on a bare account", () => {
-    const plan = planProvisioning({ buckets: [], tokens: [], bucketName: "  " });
-    assert.deepEqual(plan.bucket, { kind: "create", name: DEFAULT_BUCKET_NAME });
+    const plan = planProvisioning({ buckets: [], tokens: [], bucketName: "  ", fallbackName: FALLBACK });
+    assert.deepEqual(plan.bucket, { kind: "create", name: FALLBACK });
     assert.equal(plan.token.kind, "create");
     assert.equal(plan.needsInput, true);
   });
 
   it("reuses an existing bucket and token and asks for nothing", () => {
-    const plan = planProvisioning({ buckets: [bucket()], tokens: [token()], bucketName: "x" });
+    const plan = planProvisioning({ buckets: [bucket()], tokens: [token()], bucketName: "x", fallbackName: FALLBACK });
     assert.equal(plan.bucket.kind, "reuse");
     assert.equal(plan.token.kind, "reuse");
     assert.equal(plan.needsInput, false);
   });
 
   it("creates only the token when a bucket exists without one", () => {
-    const plan = planProvisioning({ buckets: [bucket()], tokens: [], bucketName: "x" });
+    const plan = planProvisioning({ buckets: [bucket()], tokens: [], bucketName: "x", fallbackName: FALLBACK });
     assert.equal(plan.bucket.kind, "reuse");
     assert.equal(plan.token.kind, "create");
     assert.equal(plan.needsInput, false);
@@ -121,6 +126,7 @@ describe("provisioning plan", () => {
       ],
       tokens: [token()],
       bucketName: "Mine",
+      fallbackName: FALLBACK,
     });
     assert.deepEqual(plan.bucket, { kind: "create", name: "Mine" });
   });
@@ -132,10 +138,10 @@ describe("provisioning plan", () => {
       token({ id: "w", scopes: ["watch"] }),
       token({ id: "x", scopes: ["message-bucket-creation:other"] }),
     ];
-    const plan = planProvisioning({ buckets: [bucket()], tokens, bucketName: "x" });
+    const plan = planProvisioning({ buckets: [bucket()], tokens, bucketName: "x", fallbackName: FALLBACK });
     assert.equal(plan.token.kind, "create");
     const scoped = token({ id: "s", scopes: ["message-bucket-creation:b1"] });
-    const ok = planProvisioning({ buckets: [bucket()], tokens: [...tokens, scoped], bucketName: "x" });
+    const ok = planProvisioning({ buckets: [bucket()], tokens: [...tokens, scoped], bucketName: "x", fallbackName: FALLBACK });
     assert.equal(ok.token.kind === "reuse" && ok.token.token.id, "s");
   });
 });
@@ -144,19 +150,19 @@ describe("flow reducer", () => {
   const run = (events: Parameters<typeof flowReducer>[1][], from: FlowState = initialFlowState) =>
     events.reduce(flowReducer, from);
 
-  it("routes to setup or straight to done on the first answer only", () => {
-    assert.equal(run([{ type: "RESOURCES_RESOLVED", needsInput: true }]).phase, "setup");
-    assert.equal(run([{ type: "RESOURCES_RESOLVED", needsInput: false }]).phase, "done");
+  it("routes to setup or straight to done; a later answer never sends done back to setup", () => {
+    assert.equal(run([{ type: "RESOURCES_ANSWERED", needsInput: true }]).phase, "setup");
+    assert.equal(run([{ type: "RESOURCES_ANSWERED", needsInput: false }]).phase, "done");
     const later = run([
-      { type: "RESOURCES_RESOLVED", needsInput: true },
-      { type: "RESOURCES_RESOLVED", needsInput: false },
+      { type: "RESOURCES_ANSWERED", needsInput: false },
+      { type: "RESOURCES_ANSWERED", needsInput: true },
     ]);
-    assert.equal(later.phase, "setup");
+    assert.equal(later.phase, "done");
   });
 
   it("Advanced returns to where it was opened from, keeping the typed name", () => {
     const s = run([
-      { type: "RESOURCES_RESOLVED", needsInput: true },
+      { type: "RESOURCES_ANSWERED", needsInput: true },
       { type: "SET_BUCKET_NAME", name: "Garage" },
       { type: "OPEN_ADVANCED", section: "retention" },
     ]);
@@ -173,7 +179,7 @@ describe("flow reducer", () => {
 
   it("a failed provisioning stays on setup and can retry", () => {
     const s = run([
-      { type: "RESOURCES_RESOLVED", needsInput: true },
+      { type: "RESOURCES_ANSWERED", needsInput: true },
       { type: "PROVISION_START" },
       { type: "PROVISION_FAILURE" },
     ]);
@@ -186,7 +192,7 @@ describe("flow reducer", () => {
   it("tracks the test notification only on the done screen", () => {
     assert.equal(run([{ type: "TEST_START" }]).test, "idle");
     const s = run([
-      { type: "RESOURCES_RESOLVED", needsInput: false },
+      { type: "RESOURCES_ANSWERED", needsInput: false },
       { type: "TEST_START" },
       { type: "TEST_RESULT", ok: false },
     ]);
@@ -239,5 +245,141 @@ describe("push primer", () => {
     assert.equal(detectWebInstallGuide("Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile"), "android-chrome");
     assert.equal(detectWebInstallGuide("Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537"), "desktop-chromium");
     assert.equal(detectWebInstallGuide("Mozilla/5.0 (Macintosh) Version/17 Safari/605"), "generic");
+  });
+});
+
+describe("network-answered routing", () => {
+  const empty = { buckets: [], tokens: [] };
+
+  it("cache empty, API not answered: nothing routes, so no naming screen", () => {
+    assert.equal(selectRoutingEvent(initialNetworkResources, FALLBACK), null);
+    const started = networkReducer(initialNetworkResources, { type: "FETCH_START" });
+    assert.equal(selectRoutingEvent(started, FALLBACK), null);
+    // And the flow stays on its loading phase.
+    assert.equal(initialFlowState.phase, "loading");
+  });
+
+  it("an answered account with a backend default routes straight to done", () => {
+    const net = networkReducer(initialNetworkResources, {
+      type: "FETCH_OK",
+      buckets: [bucket({ id: "d", name: FALLBACK })],
+      tokens: [token({ scopes: ["message-bucket-creation:d"] })],
+    });
+    assert.deepEqual(selectRoutingEvent(net, FALLBACK), { type: "RESOURCES_ANSWERED", needsInput: false });
+  });
+
+  it("a truly empty answer routes to setup; a failure is a retry, never absent", () => {
+    const answered = networkReducer(initialNetworkResources, { type: "FETCH_OK", ...empty });
+    assert.deepEqual(selectRoutingEvent(answered, FALLBACK), { type: "RESOURCES_ANSWERED", needsInput: true });
+    const failed = networkReducer(initialNetworkResources, { type: "FETCH_FAIL" });
+    assert.deepEqual(selectRoutingEvent(failed, FALLBACK), { type: "RESOURCES_FAILED" });
+    const s = flowReducer(initialFlowState, { type: "RESOURCES_FAILED" });
+    assert.equal(s.phase, "loading");
+    assert.equal(s.resources, "failed");
+  });
+
+  it("a later failed refresh keeps the earlier answer", () => {
+    const answered = networkReducer(initialNetworkResources, { type: "FETCH_OK", ...empty });
+    assert.equal(networkReducer(answered, { type: "FETCH_FAIL" }).status, "answered");
+  });
+
+  it("late-arriving resources move a naming screen to done before Create", () => {
+    const onSetup = flowReducer(initialFlowState, { type: "RESOURCES_ANSWERED", needsInput: true });
+    assert.equal(flowReducer(onSetup, { type: "RESOURCES_ANSWERED", needsInput: false }).phase, "done");
+    const inAdvanced = flowReducer(onSetup, { type: "OPEN_ADVANCED" });
+    const rerouted = flowReducer(inAdvanced, { type: "RESOURCES_ANSWERED", needsInput: false });
+    assert.equal(flowReducer(rerouted, { type: "CLOSE_ADVANCED" }).phase, "done");
+  });
+
+  it("an answer never yanks the screen once Create is running", () => {
+    const events: Parameters<typeof flowReducer>[1][] = [
+      { type: "RESOURCES_ANSWERED", needsInput: true },
+      { type: "PROVISION_START" },
+    ];
+    const running = events.reduce(flowReducer, initialFlowState);
+    assert.equal(flowReducer(running, { type: "RESOURCES_ANSWERED", needsInput: false }).phase, "setup");
+    assert.equal(flowReducer(running, { type: "RESOURCES_RELOAD" }).phase, "setup");
+  });
+
+  it("a server change reloads the routing", () => {
+    const done = flowReducer(initialFlowState, { type: "RESOURCES_ANSWERED", needsInput: false });
+    const reloaded = flowReducer(done, { type: "RESOURCES_RELOAD" });
+    assert.equal(reloaded.phase, "loading");
+    assert.equal(reloaded.resources, "pending");
+  });
+});
+
+describe("idempotent Create", () => {
+  const harness = (resources: { buckets: PlanBucket[]; tokens: PlanToken[] }) => {
+    const calls = { created: [] as string[], minted: [] as string[], linked: [] as string[] };
+    const deps: ProvisionDeps = {
+      fetchResources: async () => resources,
+      createBucket: async (name) => {
+        calls.created.push(name);
+        return { id: `new-${calls.created.length}`, name };
+      },
+      mintToken: async (id) => {
+        calls.minted.push(id);
+        return "minted";
+      },
+      linkExternalSystem: async (id) => {
+        calls.linked.push(id);
+      },
+    };
+    return { calls, deps };
+  };
+  const input = (memo: ProvisionMemo = { bucket: null }) => ({ bucketName: "Mine", fallbackName: FALLBACK, memo });
+
+  it("reuses the backend default the cache did not know about: no second bucket", async () => {
+    const { calls, deps } = harness({
+      buckets: [bucket({ id: "d", name: FALLBACK })],
+      tokens: [token({ scopes: ["message-bucket-creation:d"] })],
+    });
+    const res = await runProvision(deps, input());
+    assert.deepEqual(calls.created, []);
+    assert.deepEqual(calls.minted, []);
+    assert.equal(res.bucket.id, "d");
+    assert.equal(res.token, "secret-1");
+    assert.equal(res.createdBucket, false);
+  });
+
+  it("applies the chosen external system to a reused bucket", async () => {
+    const { calls, deps } = harness({ buckets: [bucket({ id: "d" })], tokens: [token()] });
+    await runProvision(deps, input());
+    assert.deepEqual(calls.linked, ["d"]);
+  });
+
+  it("creates the bucket and its token when the server really has nothing", async () => {
+    const { calls, deps } = harness({ buckets: [], tokens: [] });
+    const res = await runProvision(deps, input());
+    assert.deepEqual(calls.created, ["Mine"]);
+    assert.deepEqual(calls.minted, ["new-1"]);
+    assert.deepEqual(calls.linked, []);
+    assert.equal(res.createdBucket, true);
+  });
+
+  it("a retry after a failed token mint never creates a second bucket", async () => {
+    const memo: ProvisionMemo = { bucket: null };
+    const { calls, deps } = harness({ buckets: [], tokens: [] });
+    let fail = true;
+    const flaky: ProvisionDeps = {
+      ...deps,
+      mintToken: async (id) => {
+        if (fail) throw new Error("boom");
+        return deps.mintToken(id);
+      },
+    };
+    await assert.rejects(runProvision(flaky, input(memo)));
+    fail = false;
+    await runProvision(flaky, input(memo));
+    assert.deepEqual(calls.created, ["Mine"]);
+  });
+
+  it("a failed network re-check creates nothing", async () => {
+    const { calls, deps } = harness({ buckets: [], tokens: [] });
+    await assert.rejects(
+      runProvision({ ...deps, fetchResources: async () => Promise.reject(new Error("offline")) }, input())
+    );
+    assert.deepEqual(calls.created, []);
   });
 });

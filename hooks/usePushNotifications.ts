@@ -172,6 +172,15 @@ export function usePushNotifications(versions: VersionsInfo) {
 
   /** The user tapped "Enable" on the explainer: now the OS prompt may fire. */
   const acceptPushPrimer = async (): Promise<void> => {
+    // Safari only honours the prompt inside the tap's user gesture: ask before
+    // any await, persist the choice afterwards.
+    if (Platform.OS === 'web' && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch (e) {
+        console.warn('[usePushNotifications] Notification.requestPermission failed:', e);
+      }
+    }
     await settingsService.setPushPrimerChoice('accepted');
     setPushPrimerDeferred(false);
     setNeedsPushPrimer(false);
