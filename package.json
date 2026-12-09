@@ -13,6 +13,7 @@
     "release:web:major": "node scripts/release-web.js major",
     "lint": "npx expo lint",
     "ts-check": "tsc --noEmit",
+    "test": "tsx --test \"utils/onboarding/*.test.ts\"",
     "codegen": "graphql-codegen",
     "sync:privacy-policy": "node scripts/sync-privacy-policy.js",
     "release:ios:patch": "node scripts/release-ios.js patch",
