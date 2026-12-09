@@ -237,6 +237,14 @@ export function useNavigationUtils() {
             }
         },
 
+        navigateToIntegrations: () => {
+            if (isMobile) {
+                router.push(`/(phone)/(settings)/integrations`);
+            } else {
+                router.push(`/(desktop)/(settings)/integrations`);
+            }
+        },
+
         navigateToDevicesSettings: () => {
             if (isMobile) {
                 router.push(`/(phone)/(settings)/devices`);

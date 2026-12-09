@@ -43,6 +43,8 @@ import NotificationItem from "./NotificationItem";
 import NotificationFilters from "./NotificationFilters";
 import { useBadgeSync } from "@/hooks/useBadgeSync";
 import IosBridgeService from "@/services/ios-bridge";
+import { useNotificationsState } from "@/hooks/notifications/useNotificationQueries";
+import FirstNotificationEmptyState from "./Integrations/FirstNotificationEmptyState";
 
 interface NotificationsListProps {
   bucketId?: string;
@@ -477,6 +479,10 @@ export default function NotificationsList({
     fetchNextPage();
   }, [isFetchingNextPage, isLoading, hasNextPage, fetchNextPage]);
 
+  const { data: appState } = useNotificationsState();
+  // The account has never received anything: guide the first send instead of a dead end.
+  const isFirstRun = !bucketId && appState?.stats.totalCount === 0;
+
   const renderEmptyState = () => (
     <Surface
       style={[styles.emptyState, { backgroundColor: theme.colors.background }]}
@@ -514,6 +520,8 @@ export default function NotificationsList({
             {error.message}
           </Text>
         </>
+      ) : isFirstRun ? (
+        <FirstNotificationEmptyState />
       ) : (
         <>
           <Text
