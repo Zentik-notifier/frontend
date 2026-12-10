@@ -27,6 +27,7 @@ function setup(over: Partial<{
   serverUrl: string;
   noToken: boolean;
   fetchError: Error;
+  existing: string[];
 }> = {}) {
   const storage = memoryStorage();
   const cursors = createSyncCursorStore(storage);
@@ -50,7 +51,7 @@ function setup(over: Partial<{
         if (over.failUpsert) throw new Error('disk full');
         calls.upserts.push(items);
       },
-      existingIds: async () => new Set<string>(),
+      existingIds: async () => new Set<string>(over.existing ?? []),
       newestId: async () => null,
       hasAny: async () => over.stored ?? true,
     },
@@ -110,6 +111,34 @@ describe('syncNotificationsFromNetwork orchestration', () => {
     const args = t.calls.pageArgs[0] as { after: SyncCursor | null; createdAfter: string | null };
     assert.equal(args.after, null);
     assert.ok(args.createdAfter);
+  });
+
+  it('a first sync over a filled store re-writes no row that is already stored', async () => {
+    // An install upgraded from the unbounded sync has every row of the window and no cursor.
+    const t = setup({
+      stored: true,
+      existing: ['a', 'b', 'c'],
+      pages: [
+        { items: [item('a', 1), item('b', 2)], nextCursor: item('b', 2), hasMore: true },
+        { items: [item('c', 3), item('d', 4)], nextCursor: item('d', 4), hasMore: false },
+      ],
+    });
+    await runNotificationsSync(t.deps, 'u1');
+    assert.deepEqual(t.calls.upserts.flat().map((n) => n.id), ['d']);
+    // The cursor still walks to the end, so the next sync is a delta.
+    assert.deepEqual(await t.cursors.load('https://a.example', 'u1'), { createdAt: item('d', 4).createdAt, id: 'd' });
+    assert.deepEqual(t.calls.acks, ['d']);
+  });
+
+  it('a delta sync from a stored cursor does not read every stored id', async () => {
+    let idReads = 0;
+    const t = setup({ stored: true, pages: [{ items: [item('e', 5)], nextCursor: item('e', 5), hasMore: false }] });
+    const existingIds = t.deps.repo.existingIds;
+    t.deps.repo.existingIds = async () => { idReads++; return existingIds(); };
+    await t.cursors.save('https://a.example', 'u1', { createdAt: item('d', 4).createdAt, id: 'd' });
+    await runNotificationsSync(t.deps, 'u1');
+    assert.equal(idReads, 0);
+    assert.deepEqual(t.calls.upserts.flat().map((n) => n.id), ['e']);
   });
 
   it('a stored cursor is honoured when the local store has rows', async () => {

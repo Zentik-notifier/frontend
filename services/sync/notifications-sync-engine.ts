@@ -91,12 +91,18 @@ async function syncWithToken<T extends SyncItem>(deps: SyncDeps<T>, userId: stri
       // The cursor says "everything up to here is stored locally". With an empty local store
       // that is false, so start again from the retention window.
       const stored = await deps.cursors.load(serverUrl, userId);
-      const cursor = stored && (await deps.repo.hasAny()) ? stored : null;
+      const hasRows = await deps.repo.hasAny();
+      const cursor = stored && hasRows ? stored : null;
+      // Without a cursor the whole retention window comes back. Over a filled store (an install
+      // upgraded from the unbounded sync, or a cursor dropped by a reset path that kept the rows)
+      // writing it all again saturates the DB queue, so only ids not yet stored are written.
+      const alreadyStored = !cursor && hasRows ? await deps.repo.existingIds() : null;
       const r = await runPagedSync<T>({
         cursor,
         createdAfter: computeCreatedAfter(deps.now(), deps.retentionDays()),
         fetchPage: deps.fetchPage,
-        persistPage: (items) => deps.repo.upsert(items),
+        persistPage: (items) =>
+          deps.repo.upsert(alreadyStored ? items.filter((n) => !alreadyStored.has(n.id)) : items),
         saveCursor: (c) => deps.cursors.save(serverUrl, userId, c),
       });
       await acknowledge(r.newest?.id ?? (await deps.repo.newestId()));

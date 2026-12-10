@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { executeQuery as executeQuerySafe, parseNotificationForDB, parseNotificationFromDB } from './db-setup';
 import { settingsService } from './settings-service';
 import iosBridgeService from './ios-bridge';
+import { writeInChunks } from './sync/db-write-chunks-core';
 
 /**
  * Notification repository for managing notification storage operations
@@ -350,7 +351,17 @@ export async function upsertNotificationsBatch(
   options: { throwOnError?: boolean } = {}
 ): Promise<void> {
   if (notifications.length === 0) return;
+  // Without a native batch every row is its own bridge call: write in small chunks, each its own
+  // queued DB operation, so list reads run between them instead of waiting for the whole page.
+  const nativeBatch = Platform.OS === 'web' || iosBridgeService.hasNativeBatch();
+  await writeInChunks(notifications, nativeBatch, (chunk) => upsertNotificationsChunk(chunk, options));
+}
 
+/** One queued DB operation: tombstone filter, read_at preservation and the write stay together. */
+async function upsertNotificationsChunk(
+  notifications: NotificationFragment[],
+  options: { throwOnError?: boolean }
+): Promise<void> {
   await executeQuery(async (db) => {
     try {
       // Get all deleted notification IDs (tombstones) to filter out
