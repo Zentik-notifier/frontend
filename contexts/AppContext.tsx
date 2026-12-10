@@ -41,12 +41,14 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Alert, AppState, NativeEventEmitter, NativeModules, Platform } from "react-native";
 import { registerTranslation } from "react-native-paper-dates";
 import { useSettings } from "../hooks/useSettings";
 import { settingsRepository } from "../services/settings-repository";
+import { reconcileAppIconOnLaunch } from "../services/app-icon-service";
 import { registerChangelogModalOpener } from "../services/changelog-modal-service";
 import {
   settingsService,
@@ -569,6 +571,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     userSettings.isInitialized,
     userSettings.settings.onboarding,
   ]);
+
+  const appIconReconciled = useRef(false);
+  useEffect(() => {
+    if (!userSettings.isInitialized || appIconReconciled.current) return;
+    appIconReconciled.current = true;
+    reconcileAppIconOnLaunch()
+      .then((notify) => {
+        if (notify) {
+          Alert.alert(t("appSettings.appIcon.errorTitle"), t("appSettings.appIcon.errorMessage"));
+        }
+      })
+      .catch((error) => console.error("[AppIcon] launch reconcile failed", error));
+  }, [userSettings.isInitialized, t]);
 
   useEffect(() => {
     const handleAppStateChange = async (nextAppState: string) => {

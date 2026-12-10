@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Platform } from "react-native";
 import { useI18n } from "@/hooks/useI18n";
-import { settingsService } from "@/services/settings-service";
 import {
   type AppIconId,
   setAppIcon,
   getAppIcon,
+  storeAppIconId,
   APP_ICON_IDS,
 } from "@/services/app-icon-service";
 
@@ -31,15 +31,21 @@ export function useAppIcon() {
       setIconIdBeingSet(iconId);
       setLoading(true);
       try {
+        const android = Platform.OS === "android";
+        // Android backgrounds and kills the app inside setAppIcon, racing any
+        // later write: persist the choice first. The next launch compares it
+        // with the OS and reports a change that did not take effect.
+        if (android) await storeAppIconId(iconId);
         const result = await setAppIcon(iconId);
         if (result.ok) {
-          const toStore = iconId === "default" ? null : iconId;
-          await settingsService.setAppIconId(toStore);
+          if (!android) await storeAppIconId(iconId);
           setCurrentIconId(iconId);
         } else {
           console.warn(`[AppIcon] change to ${iconId} failed: ${result.reason}`);
           Alert.alert(t("appSettings.appIcon.errorTitle"), t("appSettings.appIcon.errorMessage"));
-          setCurrentIconId(await getAppIcon());
+          const os = await getAppIcon();
+          await storeAppIconId(os);
+          setCurrentIconId(os);
         }
       } catch (error) {
         console.error("[AppIcon] unexpected failure", error);
