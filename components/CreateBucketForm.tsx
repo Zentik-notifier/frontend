@@ -30,7 +30,7 @@ import {
   useTheme,
 } from "react-native-paper";
 import ColorPicker, { ColorPickerRef } from "./ColorPicker";
-import { resolveIconToSend } from "@/utils/bucket-icon-core";
+import { iconStateAfterUpload } from "@/utils/bucket-icon-core";
 import IconEditor from "./IconEditor";
 import DetailSectionCard from "./ui/DetailSectionCard";
 import { BucketPresetSelector } from "./BucketPresetSelector";
@@ -293,8 +293,9 @@ export default function CreateBucketForm({ bucketId }: CreateBucketFormProps) {
 
   const handleIconChange = (iconUrl: string) => {
     // The uploaded attachment is what the bucket sends as `icon`.
-    setBucketIcon(iconUrl);
-    setBucketIconSourceUrl(resolveIconToSend(iconUrl, ""));
+    const next = iconStateAfterUpload(iconUrl);
+    setBucketIcon(next.icon);
+    setBucketIconSourceUrl(next.sourceUrl);
     setIsIconEditorVisible(false);
   };
 

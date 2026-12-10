@@ -66,12 +66,6 @@ export default function IconEditor({
   const [previewImage, setPreviewImage] = useState<string | null>(
     currentIcon || null
   );
-  const [previewLayout, setPreviewLayout] = useState<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } | null>(null);
   const [selection, setSelection] = useState<{
     x: number;
     y: number;
@@ -80,15 +74,10 @@ export default function IconEditor({
   const MIN_SIZE = 40;
 
   const selectionRef = React.useRef(selection);
-  const previewLayoutRef = React.useRef(previewLayout);
 
   React.useEffect(() => {
     selectionRef.current = selection;
   }, [selection]);
-
-  React.useEffect(() => {
-    previewLayoutRef.current = previewLayout;
-  }, [previewLayout]);
 
   const [imageSize, setImageSize] = useState<Size | null>(null);
   const bounds = React.useMemo<Rect>(
@@ -105,6 +94,9 @@ export default function IconEditor({
 
   // Measure the picked image: the selection lives inside the letterboxed ("contain") picture.
   React.useEffect(() => {
+    // Drop the previous image's geometry at once: a quick Save must not crop with it.
+    setImageSize(null);
+    setSelection(null);
     if (!previewImage) return;
     let cancelled = false;
     Image.getSize(
@@ -124,11 +116,6 @@ export default function IconEditor({
       cancelled = true;
     };
   }, [previewImage]);
-
-  const onPreviewLayout = (e: LayoutChangeEvent) => {
-    const { x, y, width, height } = e.nativeEvent.layout;
-    setPreviewLayout({ x, y, width, height });
-  };
 
   function distanceFromTouches(evt: GestureResponderEvent) {
     if (evt.nativeEvent.touches.length < 2) return 0;
@@ -165,8 +152,7 @@ export default function IconEditor({
       },
       onPanResponderMove: (evt, gesture) => {
         const currentSelection = selectionRef.current;
-        const currentPreviewLayout = previewLayoutRef.current;
-        if (!currentSelection || !currentPreviewLayout) return;
+        if (!currentSelection) return;
 
         if (evt.nativeEvent.touches.length === 2 && pinchState.current) {
           const dist = distanceFromTouches(evt);
@@ -351,20 +337,12 @@ export default function IconEditor({
   };
 
   const handleConfirmCrop = async () => {
-    if (!previewImage || !previewLayout || !selection) return;
+    if (!previewImage || !imageSize || !selection) return;
     setIsLoading(true);
     try {
       console.log("🔪 Starting crop process for image:", previewImage);
 
-      const imageDims =
-        imageSize ??
-        (await new Promise<Size>((resolve, reject) => {
-          Image.getSize(
-            previewImage!,
-            (width, height) => resolve({ width, height }),
-            reject
-          );
-        }));
+      const imageDims = imageSize;
 
       const crop = selectionToImageCrop(
         selection,
@@ -569,7 +547,7 @@ export default function IconEditor({
       <Text variant="titleSmall" style={styles.label}>
         {t("iconEditor.cropImage")}
       </Text>
-      <View style={styles.imagePreviewContainer} onLayout={onPreviewLayout}>
+      <View style={styles.imagePreviewContainer}>
         {/* Container with relative positioning for layering */}
         <View
           style={{

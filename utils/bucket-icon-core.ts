@@ -33,6 +33,11 @@ export function resolveIconToSend(uploadedUrl: string | undefined, fallbackUrl: 
   return uploaded ? uploaded : fallbackUrl.trim();
 }
 
+/** What the bucket form stores after the editor uploaded a new icon. */
+export function iconStateAfterUpload(uploadedUrl: string): { icon: string; sourceUrl: string } {
+  return { icon: uploadedUrl, sourceUrl: uploadedUrl };
+}
+
 /** Where an image of `image` size is drawn inside `box` with resizeMode "contain" (letterboxed, centred). */
 export function containRect(box: Size, image: Size): Rect {
   if (image.width <= 0 || image.height <= 0) {

@@ -4,6 +4,7 @@ import {
   bucketIconQueueKey,
   clampSelection,
   containRect,
+  iconStateAfterUpload,
   initialSelection,
   isBucketIconStale,
   resizeFromHandle,
@@ -105,5 +106,11 @@ describe('bucket icon cache identity', () => {
   it('queue key differs per url for one bucket and is equal for the same url', () => {
     assert.notEqual(bucketIconQueueKey('b1', 'u1'), bucketIconQueueKey('b1', 'u2'));
     assert.equal(bucketIconQueueKey('b1', 'u1'), bucketIconQueueKey('b1', 'u1'));
+  });
+});
+
+describe('iconStateAfterUpload', () => {
+  it('both the shown icon and the value sent as `icon` are the uploaded attachment', () => {
+    assert.deepEqual(iconStateAfterUpload('https://api/a/new.png'), { icon: 'https://api/a/new.png', sourceUrl: 'https://api/a/new.png' });
   });
 });

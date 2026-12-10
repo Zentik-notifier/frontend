@@ -1771,8 +1771,8 @@ class MediaCacheService {
                 // No old params cached, try to delete file anyway (file path is based on bucketId only)
                 if (isWeb) {
                     await this.repo?.deleteMediaItem(this.generateBucketIconCacheKey(bucketId, newBucketName ?? ""));
-                } else if (newBucketName) {
-                    const fileUri = await this.getBucketIconFilePath(bucketId, newBucketName);
+                } else {
+                    const fileUri = await this.getBucketIconFilePath(bucketId, newBucketName ?? "");
                     const file = new File(fileUri);
                     if (file.exists) {
                         await file.delete();
