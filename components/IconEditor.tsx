@@ -1,5 +1,16 @@
 import { useI18n } from "@/hooks/useI18n";
 import { uploadBucketIcon } from "@/services/buckets";
+import {
+  clampSelection,
+  containRect,
+  initialSelection,
+  resizeFromHandle,
+  selectionToImageCrop,
+  type HandleCorner,
+  type Rect,
+  type Size,
+  type SquareSelection,
+} from "@/utils/bucket-icon-core";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system/next";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
@@ -29,7 +40,7 @@ interface IconEditorProps {
   currentIcon?: string;
   bucketColor?: string;
   bucketName?: string;
-  onIconChange: (iconUrl: string, originalIconUrl?: string) => void;
+  onIconChange: (iconUrl: string) => void;
   onClose: () => void;
 }
 
@@ -49,7 +60,8 @@ export default function IconEditor({
   const finalBucketColor = bucketColor || theme.colors.primary;
 
   const [mode, setMode] = useState<"url" | "file" | "crop">("url");
-  const [url, setUrl] = useState(currentIcon || "");
+  // Not prefilled with the current icon: it is the OLD icon, never a source for the new one.
+  const [url, setUrl] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(
     currentIcon || null
@@ -78,25 +90,44 @@ export default function IconEditor({
     previewLayoutRef.current = previewLayout;
   }, [previewLayout]);
 
-  const initSelection = (w: number, h: number) => {
-    // Use 100% of shortest side as default crop size
-    const size = Math.min(w, h);
-    const selection = {
-      size,
-      x: 0,
-      // x: (w - size) / 2,
-      y: 0,
-      // y: (h - size) / 2,
+  const [imageSize, setImageSize] = useState<Size | null>(null);
+  const bounds = React.useMemo<Rect>(
+    () =>
+      imageSize
+        ? containRect({ width: PREVIEW_SIZE, height: PREVIEW_SIZE }, imageSize)
+        : { x: 0, y: 0, width: PREVIEW_SIZE, height: PREVIEW_SIZE },
+    [imageSize]
+  );
+  const boundsRef = React.useRef(bounds);
+  React.useEffect(() => {
+    boundsRef.current = bounds;
+  }, [bounds]);
+
+  // Measure the picked image: the selection lives inside the letterboxed ("contain") picture.
+  React.useEffect(() => {
+    if (!previewImage) return;
+    let cancelled = false;
+    Image.getSize(
+      previewImage,
+      (width, height) => {
+        if (cancelled) return;
+        setImageSize({ width, height });
+        setSelection(
+          initialSelection(
+            containRect({ width: PREVIEW_SIZE, height: PREVIEW_SIZE }, { width, height })
+          )
+        );
+      },
+      (e) => console.warn("[IconEditor] Image.getSize failed", e)
+    );
+    return () => {
+      cancelled = true;
     };
-    setSelection(selection);
-  };
+  }, [previewImage]);
 
   const onPreviewLayout = (e: LayoutChangeEvent) => {
     const { x, y, width, height } = e.nativeEvent.layout;
     setPreviewLayout({ x, y, width, height });
-    if (!selection) {
-      initSelection(width, height);
-    }
   };
 
   function distanceFromTouches(evt: GestureResponderEvent) {
@@ -142,17 +173,18 @@ export default function IconEditor({
           if (dist > 0) {
             const scale = dist / pinchState.current.initialDistance;
             let newSize = pinchState.current.initialSize * scale;
-            newSize = Math.max(MIN_SIZE, Math.min(PREVIEW_SIZE, newSize));
             const start = pinchState.current.startSel;
-            const centerX = start.x + start.size / 2;
-            const centerY = start.y + start.size / 2;
-            let nx = centerX - newSize / 2;
-            let ny = centerY - newSize / 2;
-            if (nx < 0) nx = 0;
-            if (ny < 0) ny = 0;
-            if (nx + newSize > PREVIEW_SIZE) nx = PREVIEW_SIZE - newSize;
-            if (ny + newSize > PREVIEW_SIZE) ny = PREVIEW_SIZE - newSize;
-            setSelection({ x: nx, y: ny, size: newSize });
+            setSelection(
+              clampSelection(
+                {
+                  x: start.x + start.size / 2 - newSize / 2,
+                  y: start.y + start.size / 2 - newSize / 2,
+                  size: newSize,
+                },
+                boundsRef.current,
+                MIN_SIZE
+              )
+            );
           }
           return;
         }
@@ -163,13 +195,13 @@ export default function IconEditor({
           dragBase.current
         ) {
           const base = dragBase.current;
-          let nx = base.x + gesture.dx;
-          let ny = base.y + gesture.dy;
-          if (nx < 0) nx = 0;
-          if (ny < 0) ny = 0;
-          if (nx + base.size > PREVIEW_SIZE) nx = PREVIEW_SIZE - base.size;
-          if (ny + base.size > PREVIEW_SIZE) ny = PREVIEW_SIZE - base.size;
-          setSelection({ ...base, x: nx, y: ny });
+          setSelection(
+            clampSelection(
+              { ...base, x: base.x + gesture.dx, y: base.y + gesture.dy },
+              boundsRef.current,
+              MIN_SIZE
+            )
+          );
         }
       },
       onPanResponderRelease: () => {
@@ -181,86 +213,35 @@ export default function IconEditor({
     })
   ).current;
 
-  const activeHandle = React.useRef<null | "tl" | "tr" | "bl" | "br">(null);
-
-  const handlePan = (corner: "tl" | "tr" | "bl" | "br") =>
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponderCapture: () => true,
-      onPanResponderGrant: () => {
-        activeHandle.current = corner;
-      },
-      onPanResponderMove: (evt, gesture) => {
-        const currentSelection = selectionRef.current;
-        if (!currentSelection) {
-          return;
-        }
-
-        let { x, y, size } = currentSelection;
-
-        switch (corner) {
-          case "tl":
-            const newSizeTL = Math.max(
-              MIN_SIZE,
-              Math.min(PREVIEW_SIZE, size - Math.max(gesture.dx, gesture.dy))
-            );
-            const deltaXTL = size - newSizeTL;
-            x = Math.max(0, currentSelection.x + deltaXTL);
-            y = Math.max(0, currentSelection.y + deltaXTL);
-            size = newSizeTL;
-            break;
-
-          case "tr":
-            const newSizeTR = Math.max(
-              MIN_SIZE,
-              Math.min(PREVIEW_SIZE, size + gesture.dx - gesture.dy)
-            );
-            const deltaYTR = size - newSizeTR;
-            y = Math.max(0, currentSelection.y + deltaYTR);
-            size = newSizeTR;
-            break;
-
-          case "bl":
-            const newSizeBL = Math.max(
-              MIN_SIZE,
-              Math.min(PREVIEW_SIZE, size - gesture.dx + gesture.dy)
-            );
-            const deltaXBL = size - newSizeBL;
-            x = Math.max(0, currentSelection.x + deltaXBL);
-            size = newSizeBL;
-            break;
-
-          case "br":
-            size = Math.max(
-              MIN_SIZE,
-              Math.min(PREVIEW_SIZE, size + Math.max(gesture.dx, gesture.dy))
-            );
-            break;
-        }
-
-        if (x + size > PREVIEW_SIZE) {
-          if (corner === "br" || corner === "tr") {
-            size = PREVIEW_SIZE - x;
-          } else {
-            x = PREVIEW_SIZE - size;
-          }
-        }
-        if (y + size > PREVIEW_SIZE) {
-          if (corner === "br" || corner === "bl") {
-            size = PREVIEW_SIZE - y;
-          } else {
-            y = PREVIEW_SIZE - size;
-          }
-        }
-
-        setSelection({ x, y, size });
-      },
-      onPanResponderRelease: () => {
-        activeHandle.current = null;
-      },
-      onPanResponderTerminationRequest: () => false,
-    });
+  // Created once: new responders on every render dropped the active gesture. Every move is
+  // computed from the selection captured at grant, never from the previous move's output.
+  const handleResponders = React.useMemo(() => {
+    const gestureBase: { current: SquareSelection | null } = { current: null };
+    const create = (corner: HandleCorner) =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponderCapture: () => true,
+        onMoveShouldSetPanResponderCapture: () => true,
+        onPanResponderGrant: () => {
+          gestureBase.current = selectionRef.current;
+        },
+        onPanResponderMove: (_evt, gesture) => {
+          const base = gestureBase.current;
+          if (!base) return;
+          setSelection(
+            resizeFromHandle(base, corner, gesture.dx, gesture.dy, boundsRef.current, MIN_SIZE)
+          );
+        },
+        onPanResponderRelease: () => {
+          gestureBase.current = null;
+        },
+        onPanResponderTerminate: () => {
+          gestureBase.current = null;
+        },
+        onPanResponderTerminationRequest: () => false,
+      });
+    return { tl: create("tl"), tr: create("tr"), bl: create("bl"), br: create("br") };
+  }, []);
 
   const cornerHandles = selection ? (
     <>
@@ -274,7 +255,7 @@ export default function IconEditor({
             borderColor: theme.colors.primary,
           },
         ]}
-        {...handlePan("tl").panHandlers}
+        {...handleResponders.tl.panHandlers}
       />
       <View
         style={[
@@ -286,7 +267,7 @@ export default function IconEditor({
             borderColor: theme.colors.primary,
           },
         ]}
-        {...handlePan("tr").panHandlers}
+        {...handleResponders.tr.panHandlers}
       />
       <View
         style={[
@@ -298,7 +279,7 @@ export default function IconEditor({
             borderColor: theme.colors.primary,
           },
         ]}
-        {...handlePan("bl").panHandlers}
+        {...handleResponders.bl.panHandlers}
       />
       <View
         style={[
@@ -310,7 +291,7 @@ export default function IconEditor({
             borderColor: theme.colors.primary,
           },
         ]}
-        {...handlePan("br").panHandlers}
+        {...handleResponders.br.panHandlers}
       />
     </>
   ) : null;
@@ -375,39 +356,22 @@ export default function IconEditor({
     try {
       console.log("🔪 Starting crop process for image:", previewImage);
 
-      const imageDims = await new Promise<{ w: number; h: number }>(
-        (resolve, reject) => {
-          Image.getSize(previewImage!, (w, h) => resolve({ w, h }), reject);
-        }
+      const imageDims =
+        imageSize ??
+        (await new Promise<Size>((resolve, reject) => {
+          Image.getSize(
+            previewImage!,
+            (width, height) => resolve({ width, height }),
+            reject
+          );
+        }));
+
+      const crop = selectionToImageCrop(
+        selection,
+        { width: PREVIEW_SIZE, height: PREVIEW_SIZE },
+        imageDims
       );
-
-      console.log("📐 Image dimensions:", imageDims);
-
-      const scaleX = imageDims.w / PREVIEW_SIZE;
-      const scaleY = imageDims.h / PREVIEW_SIZE;
-
-      // Calculate crop parameters and clamp to valid range
-      const crop = {
-        originX: Math.max(0, Math.floor(selection.x * scaleX)),
-        originY: Math.max(0, Math.floor(selection.y * scaleY)),
-        width: Math.min(imageDims.w, Math.ceil(selection.size * scaleX)),
-        height: Math.min(imageDims.h, Math.ceil(selection.size * scaleY)),
-      };
-
-      // Ensure crop doesn't exceed image boundaries
-      if (crop.originX + crop.width > imageDims.w) {
-        crop.width = imageDims.w - crop.originX;
-      }
-      if (crop.originY + crop.height > imageDims.h) {
-        crop.height = imageDims.h - crop.originY;
-      }
-
-      console.log("✂️ Crop parameters:", crop);
-
-      const croppedWidth = selection.size * scaleX;
-      const croppedHeight = selection.size * scaleY;
-      const needsResize =
-        croppedWidth > CROP_TARGET_PX || croppedHeight > CROP_TARGET_PX;
+      const needsResize = crop.width > CROP_TARGET_PX;
 
       const format = SaveFormat.PNG;
       const fileExtension = "png";
@@ -436,10 +400,8 @@ export default function IconEditor({
         `icon.${fileExtension}`
       );
 
-      // Pass both URLs:
-      // - iconUrl: uploaded/processed icon (goes to bucket.iconUrl)
-      // - url: original source URL (goes to bucket.icon)
-      onIconChange(iconUrl, url.trim() || undefined);
+      // The uploaded attachment is the new icon, whatever the source image was.
+      onIconChange(iconUrl);
       onClose();
     } catch (e) {
       console.error(e);
@@ -648,6 +610,7 @@ export default function IconEditor({
                 styles.previewImage,
                 { width: PREVIEW_SIZE, height: PREVIEW_SIZE },
               ]}
+              resizeMode="contain"
             />
           </View>
 

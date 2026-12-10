@@ -18,6 +18,8 @@ import { getSharedMediaCacheDirectoryAsync } from '../utils/shared-cache';
 import { downloadHistoryService } from './download-history-service';
 import { MediaCacheRepository } from './media-cache-repository';
 import { settingsService } from './settings-service';
+import AsyncStorage from '../utils/async-storage-wrapper';
+import { bucketIconQueueKey, isBucketIconStale } from '../utils/bucket-icon-core';
 
 const isWeb = Platform.OS === 'web';
 
@@ -295,7 +297,7 @@ class MediaCacheService {
 
     private buildQueueKey(url: string, mediaType: MediaType, op: QueueOperation, bucketId?: string): string {
         if (op === 'bucket-icon' && bucketId) {
-            return `BUCKET_ICON::${bucketId}::${op}`;
+            return bucketIconQueueKey(bucketId, url);
         }
         return `${this.generateCacheKey(url, mediaType)}::${op}`;
     }
@@ -1404,7 +1406,12 @@ class MediaCacheService {
                 // Update timestamp for invalidated icon
                 this.bucketParamsCache.set(bucketId, { iconUrl, timestamp: currentTimestamp });
             } else if (!cachedParams) {
-                // First time seeing this bucket
+                // First time seeing this bucket in this process: the file on disk is named by
+                // bucket id only, so it may belong to an icon replaced before the last restart.
+                const persistedUrl = await this.readPersistedBucketIconUrl(bucketId);
+                if (isBucketIconStale(persistedUrl, iconUrl)) {
+                    await this.invalidateBucketIcon(bucketId, bucketName);
+                }
                 this.bucketParamsCache.set(bucketId, { iconUrl, timestamp: currentTimestamp });
             }
 
@@ -1505,7 +1512,8 @@ class MediaCacheService {
         bucketName: string,
         iconUrl: string
     ): Promise<void> {
-        const key = `BUCKET_ICON::${bucketId}::bucket-icon`;
+        // Keyed by bucket AND url: a replaced icon is new work, the same url is a duplicate.
+        const key = bucketIconQueueKey(bucketId, iconUrl);
 
         // Check if already in queue (use currentQueueState for synchronous check)
         // Note: This check might have race conditions with concurrent calls,
@@ -1630,6 +1638,8 @@ class MediaCacheService {
                     this.bucketParamsCache.set(bucketId, { ...cachedParams, timestamp: downloadTimestamp });
                 }
 
+                await this.writePersistedBucketIconUrl(bucketId, iconUrl);
+
                 // Add fragment to force expo-image cache invalidation
                 const finalUri = savedDataUrl ? `${savedDataUrl}#t=${downloadTimestamp}` : savedDataUrl;
 
@@ -1668,6 +1678,8 @@ class MediaCacheService {
                     this.bucketParamsCache.set(bucketId, { ...cachedParams, timestamp: downloadTimestamp });
                 }
 
+                await this.writePersistedBucketIconUrl(bucketId, iconUrl);
+
                 // Add timestamp to force expo-image cache invalidation
                 const finalUriWithTimestamp = `${finalUri}?t=${downloadTimestamp}`;
 
@@ -1701,6 +1713,53 @@ class MediaCacheService {
     }
 
     /**
+     * The URL a cached bucket icon was downloaded from. The icon file is named by bucket id
+     * (the share extension and the notification extension read `BUCKET_ICON/<id>.png`), so the
+     * URL lives beside it: a `<id>.url` sidecar on mobile, a key-value entry on web.
+     */
+    private bucketIconUrlWebKey(bucketId: string): string {
+        return `bucket-icon-url:${bucketId}`;
+    }
+
+    private async readPersistedBucketIconUrl(bucketId: string): Promise<string | undefined> {
+        try {
+            if (isWeb) {
+                return (await AsyncStorage.getItem(this.bucketIconUrlWebKey(bucketId))) ?? undefined;
+            }
+            const sidecar = new File(`${this.cacheDir}BUCKET_ICON/${bucketId}.url`);
+            return ((await sidecar.read()) ?? '').trim() || undefined;
+        } catch (error) {
+            console.warn('[MediaCache] Could not read persisted bucket icon url:', bucketId, error);
+            return undefined;
+        }
+    }
+
+    private async writePersistedBucketIconUrl(bucketId: string, iconUrl: string): Promise<void> {
+        try {
+            if (isWeb) {
+                await AsyncStorage.setItem(this.bucketIconUrlWebKey(bucketId), iconUrl);
+                return;
+            }
+            await new File(`${this.cacheDir}BUCKET_ICON/${bucketId}.url`).write(iconUrl);
+        } catch (error) {
+            console.warn('[MediaCache] Could not persist bucket icon url:', bucketId, error);
+        }
+    }
+
+    private async removePersistedBucketIconUrl(bucketId: string): Promise<void> {
+        try {
+            if (isWeb) {
+                await AsyncStorage.removeItem(this.bucketIconUrlWebKey(bucketId));
+                return;
+            }
+            const sidecar = new File(`${this.cacheDir}BUCKET_ICON/${bucketId}.url`);
+            if (sidecar.exists) await sidecar.delete();
+        } catch (error) {
+            console.warn('[MediaCache] Could not remove persisted bucket icon url:', bucketId, error);
+        }
+    }
+
+    /**
      * Invalidate cached bucket icon using saved parameters
      */
     async invalidateBucketIcon(bucketId: string, newBucketName?: string): Promise<void> {
@@ -1710,7 +1769,9 @@ class MediaCacheService {
 
             if (!oldParams) {
                 // No old params cached, try to delete file anyway (file path is based on bucketId only)
-                if (!isWeb && newBucketName) {
+                if (isWeb) {
+                    await this.repo?.deleteMediaItem(this.generateBucketIconCacheKey(bucketId, newBucketName ?? ""));
+                } else if (newBucketName) {
                     const fileUri = await this.getBucketIconFilePath(bucketId, newBucketName);
                     const file = new File(fileUri);
                     if (file.exists) {
@@ -1720,6 +1781,7 @@ class MediaCacheService {
                 }
                 // Remove from in-memory cache anyway
                 this.bucketParamsCache.delete(bucketId);
+                await this.removePersistedBucketIconUrl(bucketId);
                 return;
             }
 
@@ -1744,6 +1806,7 @@ class MediaCacheService {
 
             // Remove from in-memory cache
             this.bucketParamsCache.delete(bucketId);
+            await this.removePersistedBucketIconUrl(bucketId);
             console.log(`[MediaCache] ✅ Removed bucket ${bucketId} from params cache`);
         } catch (error) {
             console.error('[MediaCache] Error invalidating bucket icon:', error);
