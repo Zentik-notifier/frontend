@@ -50,6 +50,15 @@ export function useAppIcon() {
       } catch (error) {
         console.error("[AppIcon] unexpected failure", error);
         Alert.alert(t("appSettings.appIcon.errorTitle"), t("appSettings.appIcon.errorMessage"));
+        // Android stored the choice before the call: sync it back to the OS so
+        // the next launch does not report the same failure a second time.
+        try {
+          const os = await getAppIcon();
+          await storeAppIconId(os);
+          setCurrentIconId(os);
+        } catch (syncError) {
+          console.error("[AppIcon] could not sync the stored icon to the OS", syncError);
+        }
       } finally {
         setLoading(false);
         setIconIdBeingSet(null);
