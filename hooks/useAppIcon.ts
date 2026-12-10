@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
+import { useI18n } from "@/hooks/useI18n";
 import { settingsService } from "@/services/settings-service";
 import {
   type AppIconId,
@@ -11,9 +12,9 @@ import {
 const isNative = Platform.OS === "ios" || Platform.OS === "android";
 
 export function useAppIcon() {
-  const [currentIconId, setCurrentIconId] = useState<AppIconId | "default">(
-    () => (settingsService.getAppIconId() as AppIconId) ?? "default"
-  );
+  const { t } = useI18n();
+  // The OS is the source of truth; the stored setting is never shown.
+  const [currentIconId, setCurrentIconId] = useState<AppIconId | "default">("default");
   const [loading, setLoading] = useState(false);
   const [iconIdBeingSet, setIconIdBeingSet] = useState<
     AppIconId | "default" | null
@@ -21,9 +22,7 @@ export function useAppIcon() {
 
   useEffect(() => {
     if (!isNative) return;
-    getAppIcon().then((name) => {
-      setCurrentIconId(name);
-    });
+    getAppIcon().then(setCurrentIconId);
   }, []);
 
   const selectIcon = useCallback(
@@ -32,18 +31,25 @@ export function useAppIcon() {
       setIconIdBeingSet(iconId);
       setLoading(true);
       try {
-        const ok = await setAppIcon(iconId);
-        if (ok) {
+        const result = await setAppIcon(iconId);
+        if (result.ok) {
           const toStore = iconId === "default" ? null : iconId;
           await settingsService.setAppIconId(toStore);
           setCurrentIconId(iconId);
+        } else {
+          console.warn(`[AppIcon] change to ${iconId} failed: ${result.reason}`);
+          Alert.alert(t("appSettings.appIcon.errorTitle"), t("appSettings.appIcon.errorMessage"));
+          setCurrentIconId(await getAppIcon());
         }
+      } catch (error) {
+        console.error("[AppIcon] unexpected failure", error);
+        Alert.alert(t("appSettings.appIcon.errorTitle"), t("appSettings.appIcon.errorMessage"));
       } finally {
         setLoading(false);
         setIconIdBeingSet(null);
       }
     },
-    []
+    [t]
   );
 
   return {

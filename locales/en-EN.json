@@ -96,7 +96,9 @@
       "gotify": "Gotify",
       "zentikNtfy": "Zentik + ntfy",
       "zentikGotify": "Zentik + Gotify",
-      "notSupported": "Alternate app icons are only available on iOS and Android."
+      "notSupported": "Alternate app icons are only available on iOS and Android.",
+      "errorTitle": "Could not change icon",
+      "errorMessage": "The system did not apply the new icon. Please try again."
     },
     "watch": {
       "title": "Watch",

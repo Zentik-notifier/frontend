@@ -100,6 +100,8 @@ export interface Translation {
       zentikNtfy: string;
       zentikGotify: string;
       notSupported: string;
+      errorTitle: string;
+      errorMessage: string;
     };
     watch: {
       title: string;

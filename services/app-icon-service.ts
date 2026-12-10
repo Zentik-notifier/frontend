@@ -1,57 +1,46 @@
 import { Platform } from "react-native";
-import { settingsService } from "./settings-service";
+import {
+  APP_ICON_IDS,
+  type AppIconId,
+  type AppIconSelection,
+  type ChangeAppIconResult,
+  changeAppIcon,
+  normalizeIconName,
+} from "./app-icon-core";
 
-export const APP_ICON_IDS = [
-  "default",
-  "dark",
-  "tintedLight",
-  "tintedDark",
-  "clearLight",
-  "clearDark",
-  "ntfy",
-  "gotify",
-  "zentikNtfy",
-  "zentikGotify",
-] as const;
-
-export type AppIconId = (typeof APP_ICON_IDS)[number];
+export { APP_ICON_IDS };
+export type { AppIconId };
 
 function isNative(): boolean {
   return Platform.OS === "ios" || Platform.OS === "android";
 }
 
-export async function setAppIcon(iconId: AppIconId | "default" | null): Promise<boolean> {
-  if (!isNative()) return true;
+/** Requests the icon and resolves ok only once the OS reports it as active. */
+export async function setAppIcon(iconId: AppIconSelection | null): Promise<ChangeAppIconResult> {
+  if (!isNative()) return { ok: true };
   try {
-    const { setAppIcon: setIcon } = await import("@mozzius/expo-dynamic-app-icon");
-    const name = iconId === "default" || iconId === null ? null : iconId;
-    const result = setIcon(name as Parameters<typeof setIcon>[0]);
-    return result !== false;
-  } catch {
-    return false;
+    const lib = await import("@mozzius/expo-dynamic-app-icon");
+    return await changeAppIcon(
+      {
+        set: (name) => lib.setAppIcon(name as Parameters<typeof lib.setAppIcon>[0]),
+        get: () => lib.getAppIcon(),
+      },
+      iconId ?? "default"
+    );
+  } catch (error) {
+    console.error("[AppIcon] native module unavailable", error);
+    return { ok: false, reason: "error" };
   }
 }
 
-export async function getAppIcon(): Promise<AppIconId | "default"> {
+/** The icon the OS reports as active. */
+export async function getAppIcon(): Promise<AppIconSelection> {
   if (!isNative()) return "default";
   try {
     const { getAppIcon: getIcon } = await import("@mozzius/expo-dynamic-app-icon");
-    const name = getIcon();
-    if (name === "DEFAULT" || !name) return "default";
-    return name as AppIconId;
-  } catch {
+    return normalizeIconName(getIcon());
+  } catch (error) {
+    console.error("[AppIcon] readback failed", error);
     return "default";
-  }
-}
-
-export async function applyStoredAppIcon(): Promise<void> {
-  const stored = settingsService.getAppIconId();
-  const toApply = stored === undefined || stored === "default" ? null : stored;
-  if (!isNative()) return;
-  try {
-    const { setAppIcon: setIcon } = await import("@mozzius/expo-dynamic-app-icon");
-    setIcon(toApply as any);
-  } catch {
-    // ignore
   }
 }
