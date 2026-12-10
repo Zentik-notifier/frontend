@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { pagedSupported, runNotificationsSync, type SyncDeps } from '../services/sync/notifications-sync-engine';
 import { createPerServerFlag, createSyncCursorStore, type KeyValueStorage } from '../services/sync/sync-cursor-core';
-import type { SyncCursor, SyncPage } from '../services/sync/notifications-sync-core';
+import type { StoredSyncState, SyncCursor, SyncPage } from '../services/sync/notifications-sync-core';
 
-type Item = { id: string; createdAt: string };
+type Item = { id: string; createdAt: string; readAt?: string | null; updatedAt?: string | null };
 const item = (id: string, day: number): Item => ({ id, createdAt: `2026-01-0${day}T00:00:00.000Z` });
 
 function memoryStorage(): KeyValueStorage & { data: Map<string, string> } {
@@ -28,6 +28,7 @@ function setup(over: Partial<{
   noToken: boolean;
   fetchError: Error;
   existing: string[];
+  storedState: Record<string, StoredSyncState>;
 }> = {}) {
   const storage = memoryStorage();
   const cursors = createSyncCursorStore(storage);
@@ -52,6 +53,11 @@ function setup(over: Partial<{
         calls.upserts.push(items);
       },
       existingIds: async () => new Set<string>(over.existing ?? []),
+      storedState: async () =>
+        new Map<string, StoredSyncState>([
+          ...(over.existing ?? []).map((id): [string, StoredSyncState] => [id, { readAt: null }]),
+          ...Object.entries(over.storedState ?? {}),
+        ]),
       newestId: async () => null,
       hasAny: async () => over.stored ?? true,
     },
@@ -130,11 +136,44 @@ describe('syncNotificationsFromNetwork orchestration', () => {
     assert.deepEqual(t.calls.acks, ['d']);
   });
 
+  it('a stored row read on another device is written again', async () => {
+    const readAt = '2026-01-20T10:00:00.000Z';
+    const t = setup({
+      stored: true,
+      storedState: { a: { readAt: null, updatedAt: null }, b: { readAt: null, updatedAt: null } },
+      pages: [{ items: [{ ...item('a', 1), readAt }, item('b', 2)], nextCursor: item('b', 2), hasMore: false }],
+    });
+    await runNotificationsSync(t.deps, 'u1');
+    assert.deepEqual(t.calls.upserts.flat().map((n) => n.id), ['a']);
+  });
+
+  it('a stored row is written again when the server updatedAt moved, skipped when it did not', async () => {
+    const t = setup({
+      stored: true,
+      storedState: {
+        a: { readAt: null, updatedAt: '2026-01-01T00:00:00.000Z' },
+        b: { readAt: null, updatedAt: '2026-01-02T00:00:00.000Z' },
+        c: { readAt: null, updatedAt: null },
+      },
+      pages: [{
+        items: [
+          { ...item('a', 1), updatedAt: '2026-01-05T00:00:00.000Z' },
+          { ...item('b', 2), updatedAt: '2026-01-02T00:00:00Z' }, // same instant, other spelling
+          { ...item('c', 3), updatedAt: '2026-01-03T00:00:00.000Z' },
+        ],
+        nextCursor: item('c', 3),
+        hasMore: false,
+      }],
+    });
+    await runNotificationsSync(t.deps, 'u1');
+    assert.deepEqual(t.calls.upserts.flat().map((n) => n.id), ['a', 'c']);
+  });
+
   it('a delta sync from a stored cursor does not read every stored id', async () => {
     let idReads = 0;
     const t = setup({ stored: true, pages: [{ items: [item('e', 5)], nextCursor: item('e', 5), hasMore: false }] });
-    const existingIds = t.deps.repo.existingIds;
-    t.deps.repo.existingIds = async () => { idReads++; return existingIds(); };
+    const storedState = t.deps.repo.storedState;
+    t.deps.repo.storedState = async () => { idReads++; return storedState(); };
     await t.cursors.save('https://a.example', 'u1', { createdAt: item('d', 4).createdAt, id: 'd' });
     await runNotificationsSync(t.deps, 'u1');
     assert.equal(idReads, 0);

@@ -1,5 +1,6 @@
 import {
   computeCreatedAfter,
+  isStoredCurrent,
   isUnknownFieldError,
   pickAckTarget,
   pickNewest,
@@ -7,6 +8,7 @@ import {
   type FetchPageArgs,
   type SyncCursor,
   type SyncItem,
+  type StoredSyncState,
   type SyncPage,
 } from './notifications-sync-core';
 import { createPerServerFlag } from './sync-cursor-core';
@@ -37,6 +39,8 @@ export interface SyncDeps<T extends SyncItem> {
     /** Must throw on failure: a page that was not stored must not advance the cursor. */
     upsert(items: T[]): Promise<void>;
     existingIds(): Promise<Set<string>>;
+    /** Read state and updatedAt of every stored row, keyed by id; no fragment is returned. */
+    storedState(): Promise<Map<string, StoredSyncState>>;
     newestId(): Promise<string | null>;
     /** false when the local store holds nothing (wiped, recovered, imported, never filled). */
     hasAny(): Promise<boolean>;
@@ -64,6 +68,11 @@ export async function runNotificationsSync<T extends SyncItem>(
     if (isDeviceNotReadyError(error)) return SKIPPED;
     throw error;
   }
+}
+
+function isUnchanged(stored: Map<string, StoredSyncState>, item: SyncItem): boolean {
+  const state = stored.get(item.id);
+  return !!state && isStoredCurrent(state, item);
 }
 
 const SKIPPED: NotificationSyncStats = { itemCount: 0, pages: 0, payloadBytes: 0, usedFallback: false, skipped: true };
@@ -95,14 +104,15 @@ async function syncWithToken<T extends SyncItem>(deps: SyncDeps<T>, userId: stri
       const cursor = stored && hasRows ? stored : null;
       // Without a cursor the whole retention window comes back. Over a filled store (an install
       // upgraded from the unbounded sync, or a cursor dropped by a reset path that kept the rows)
-      // writing it all again saturates the DB queue, so only ids not yet stored are written.
-      const alreadyStored = !cursor && hasRows ? await deps.repo.existingIds() : null;
+      // writing it all again saturates the DB queue, so a stored row is written only when it no
+      // longer matches the server (read elsewhere, edited) and new rows always are.
+      const alreadyStored = !cursor && hasRows ? await deps.repo.storedState() : null;
       const r = await runPagedSync<T>({
         cursor,
         createdAfter: computeCreatedAfter(deps.now(), deps.retentionDays()),
         fetchPage: deps.fetchPage,
         persistPage: (items) =>
-          deps.repo.upsert(alreadyStored ? items.filter((n) => !alreadyStored.has(n.id)) : items),
+          deps.repo.upsert(alreadyStored ? items.filter((n) => !isUnchanged(alreadyStored, n)) : items),
         saveCursor: (c) => deps.cursors.save(serverUrl, userId, c),
       });
       await acknowledge(r.newest?.id ?? (await deps.repo.newestId()));

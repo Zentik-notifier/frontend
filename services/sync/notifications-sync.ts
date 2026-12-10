@@ -12,6 +12,7 @@ import {
   getNewestCachedNotificationId,
   hasCachedNotifications,
   upsertNotificationsBatch,
+  getCachedNotificationSyncState,
 } from '../notifications-repository';
 import { settingsService } from '../settings-service';
 import {
@@ -72,6 +73,7 @@ const toSyncDeps = (client: ApolloClient<any>): SyncDeps<NotificationFragment> =
   repo: {
     upsert: (items) => upsertNotificationsBatch(items, { throwOnError: true }),
     existingIds: getAllCachedNotificationIds, // ids only, no fragment parsing
+    storedState: getCachedNotificationSyncState,
     newestId: getNewestCachedNotificationId,
     hasAny: hasCachedNotifications,
   },

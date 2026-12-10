@@ -11,6 +11,29 @@ export interface SyncCursor {
 export interface SyncItem {
   id: string;
   createdAt: string;
+  readAt?: string | null;
+  updatedAt?: string | null;
+}
+
+/**
+ * What the local store knows about a row, read without parsing the stored fragment where
+ * possible. `updatedAt` undefined = the store could not tell; null = the row has none.
+ */
+export interface StoredSyncState {
+  readAt: string | null;
+  updatedAt?: string | null;
+}
+
+/**
+ * True when the stored row already says what the server says: same read state (read vs
+ * unread) and, when both sides know it, the same updatedAt. Anything else is written again,
+ * so a row read on another device or edited on the server reaches this one.
+ */
+export function isStoredCurrent(stored: StoredSyncState, item: SyncItem): boolean {
+  if (!!stored.readAt !== !!item.readAt) return false;
+  if (item.updatedAt == null || stored.updatedAt === undefined) return true;
+  if (stored.updatedAt === null) return false;
+  return Date.parse(stored.updatedAt) === Date.parse(item.updatedAt);
 }
 
 export interface SyncPage<T extends SyncItem> {

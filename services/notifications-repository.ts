@@ -4,6 +4,7 @@ import { executeQuery as executeQuerySafe, parseNotificationForDB, parseNotifica
 import { settingsService } from './settings-service';
 import iosBridgeService from './ios-bridge';
 import { writeInChunks } from './sync/db-write-chunks-core';
+import type { StoredSyncState } from './sync/notifications-sync-core';
 
 /**
  * Notification repository for managing notification storage operations
@@ -538,6 +539,41 @@ export async function getAllCachedNotificationIds(): Promise<Set<string>> {
     const rows: { id: string }[] = await db.getAllAsync('SELECT id FROM notifications');
     return new Set(rows.map((r) => r.id));
   }, 'getAllCachedNotificationIds');
+}
+
+/**
+ * Read state and updatedAt of every stored notification, for the sync's "already current" check.
+ * On SQLite updatedAt comes from json_extract (no fragment crosses the bridge); if the build's
+ * SQLite cannot do that, updatedAt is left unknown and only the read state is compared.
+ */
+export async function getCachedNotificationSyncState(): Promise<Map<string, StoredSyncState>> {
+  return await executeQuery(async (db) => {
+    const out = new Map<string, StoredSyncState>();
+    if (Platform.OS === 'web') {
+      const records: { id: string; read_at: string | null; fragment?: string }[] = await db.getAll('notifications');
+      for (const r of records) {
+        let updatedAt: string | null | undefined;
+        try {
+          updatedAt = r.fragment ? ((JSON.parse(r.fragment) as { updatedAt?: string | null }).updatedAt ?? null) : undefined;
+        } catch {
+          updatedAt = undefined;
+        }
+        out.set(r.id, { readAt: r.read_at ?? null, updatedAt });
+      }
+      return out;
+    }
+    try {
+      const rows: { id: string; read_at: string | null; updated_at: string | null }[] = await db.getAllAsync(
+        "SELECT id, read_at, json_extract(fragment, '$.updatedAt') AS updated_at FROM notifications"
+      );
+      for (const r of rows) out.set(r.id, { readAt: r.read_at ?? null, updatedAt: r.updated_at ?? null });
+    } catch (error) {
+      console.warn('[getCachedNotificationSyncState] json_extract unavailable, comparing read state only:', error);
+      const rows: { id: string; read_at: string | null }[] = await db.getAllAsync('SELECT id, read_at FROM notifications');
+      for (const r of rows) out.set(r.id, { readAt: r.read_at ?? null });
+    }
+    return out;
+  }, 'getCachedNotificationSyncState');
 }
 
 /**
