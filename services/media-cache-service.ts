@@ -20,6 +20,7 @@ import { MediaCacheRepository } from './media-cache-repository';
 import { settingsService } from './settings-service';
 import AsyncStorage from '../utils/async-storage-wrapper';
 import { bucketIconQueueKey, isBucketIconStale } from '../utils/bucket-icon-core';
+import { isThumbnailCandidate, MISSING_SOURCE_PATCH, planThumbnailRestart } from './media-thumbnail-core';
 
 const isWeb = Platform.OS === 'web';
 
@@ -680,11 +681,23 @@ class MediaCacheService {
                     await this.downloadMedia({ url: item.url, mediaType: item.mediaType, notificationDate: item.notificationDate });
                 }
             }
+            const redownloading = new Set(pendingDownloads.map((i) => this.generateCacheKey(i.url, i.mediaType)));
             for (const item of pendingThumbnails) {
                 const key = this.generateCacheKey(item.url, item.mediaType);
-                if (!activeThumbnailKeys.has(key)) {
+                if (activeThumbnailKeys.has(key)) continue;
+                // An interrupted download is restarted above; its thumbnail follows it as before.
+                const plan = redownloading.has(key)
+                    ? 'restart'
+                    : planThumbnailRestart(item, (path) => new File(path).exists);
+                if (plan === 'restart') {
                     console.log('[MediaCache] Restarting interrupted thumbnail:', item.url);
                     await this.generateThumbnail({ url: item.url, mediaType: item.mediaType });
+                } else if (plan === 'drop-missing-source') {
+                    // Re-queueing it would fail the same way on every launch.
+                    console.warn('[MediaCache] Dropping interrupted thumbnail, source file is gone:', item.url);
+                    await this.upsertItem(key, MISSING_SOURCE_PATCH);
+                } else {
+                    await this.upsertItem(key, { generatingThumbnail: false });
                 }
             }
             this.emitMetadata();
@@ -1111,6 +1124,8 @@ class MediaCacheService {
             const sourceFile = new File(cached.localPath);
             if (!sourceFile.exists) {
                 console.warn('[MediaCache] Source file not found for thumbnail generation:', cached.localPath);
+                // Forget the path, or every init queues this thumbnail again.
+                await this.upsertItem(key, MISSING_SOURCE_PATCH);
                 return null;
             }
 
@@ -1291,27 +1306,8 @@ class MediaCacheService {
             return false;
         }
 
-        // Skip if thumbnail already exists (unless forcing)
-        if (cachedItem.localThumbPath && !force) {
-            return false;
-        }
-
-        // Skip if media is not ready or has issues (unless forcing)
-        if (!force) {
-            if (cachedItem.isUserDeleted ||
-                cachedItem.isPermanentFailure ||
-                !cachedItem.localPath ||
-                cachedItem.isDownloading) {
-                return false;
-            }
-        }
-
-        // Skip if already generating thumbnail
-        if (cachedItem.generatingThumbnail) {
-            return false;
-        }
-
-        return true;
+        // Forcing bypasses everything but a generation already in progress.
+        return force ? !cachedItem.generatingThumbnail : isThumbnailCandidate(cachedItem);
     }
 
     /**
